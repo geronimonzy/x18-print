@@ -1,0 +1,10 @@
+{
+  "name": "x18-print",
+  "description": "Web page that prints text and photos on an X18 pocket thermal printer over Web Bluetooth",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/job.test.mjs && node test/stop.test.mjs && node test/reconnect.test.mjs"
+  }
+}

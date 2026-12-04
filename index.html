@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E4EAED">
+<title>X18 Print</title>
+<meta name="description" content="Print text and photos on an X18 pocket thermal printer over Bluetooth, straight from the browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2323313B'/%3E%3Crect x='4' y='3' width='8' height='11' fill='%23fff'/%3E%3Crect x='5.5' y='5' width='5' height='1' fill='%2323313B'/%3E%3Crect x='5.5' y='7.5' width='5' height='1' fill='%2323313B'/%3E%3C/svg%3E">
+<style>
+  :root {
+    /* One cool-grey ramp, tinted toward thermal paper and its blue-black ink. */
+    --desk: #E4EAED;       /* the surface everything sits on */
+    --raised: #F8FAFB;     /* fields, buttons, the selected segment */
+    --lift: #FFFFFF;       /* a raised thing under the pointer */
+    --groove: #D2DAE0;     /* recessed tracks */
+    --paper: #FDFDFA;
+    --ink: #17242D;        /* primary text, thermal blue-black */
+    --soft: #566772;       /* secondary text */
+    --muted: #647480;      /* placeholders, the idle status dot */
+    --hair: rgb(23 36 45 / 0.1);
+    --dash: rgb(23 36 45 / 0.35);
+    --track: rgb(23 36 45 / 0.22);
+    --well: #23313B;       /* the printer body around the paper */
+    --well-deep: #121A20;
+    --on-well: #C3CED6;
+    --stripe: #CF2B68;     /* the pink end-of-roll stripe: selected, or in progress */
+    --ok: #17875A;
+    --warn: #B86E00;
+    --warn-ink: #6B4200;
+    --warn-bg: #FBF1DD;
+    --warn-edge: rgb(184 110 0 / 0.3);
+    --bad: #A3261B;
+    --ui: ui-rounded, "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --quick: 150ms;
+  }
+  ::backdrop { --veil: rgb(23 36 45 / 0.4); }
+  /* Spacing sits on a 4px grid. Type: 24 / 18 / 16 / 14 / 12, weights 400 and 500, 600 for the title and Print. */
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--desk);
+    color: var(--ink);
+    font: 400 16px/1.5 var(--ui);
+    padding: 0 16px calc(104px + env(safe-area-inset-bottom));
+    accent-color: var(--ink);
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .app { max-width: 460px; margin: 0 auto; }
+
+  /* ---------- header ---------- */
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: calc(20px + env(safe-area-inset-top)) 0 16px;
+  }
+  h1 { margin: 0; font-size: 1.5rem; line-height: 1.75rem; font-weight: 600; }
+  .actions { display: flex; gap: 8px; }
+  .conn, .hint, .caption, .msg, .note, .switch small { font-size: 0.875rem; line-height: 1.25rem; }
+  .conn { margin: 4px 0 0; display: flex; align-items: center; gap: 8px; color: var(--soft); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .conn[data-state="ok"] { color: var(--ink); }
+  .conn[data-state="ok"] .dot { background: var(--ok); }
+  .conn[data-state="warn"] { color: var(--warn-ink); }
+  .conn[data-state="warn"] .dot { background: var(--warn); }
+  .conn[data-state="busy"] .dot { background: var(--stripe); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.25; } }
+
+  .btn {
+    min-height: 44px; padding: 0 16px; border-radius: 10px;
+    border: 1px solid var(--hair); background: var(--raised); font-weight: 500;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+    transition: background-color var(--quick) var(--ease), transform var(--quick) var(--ease);
+  }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
+  .btn.primary {
+    width: 100%; min-height: 52px; font-size: 1.125rem; font-weight: 600;
+    background: var(--ink); border-color: var(--ink); color: var(--lift); box-shadow: none;
+  }
+  .btn.primary.stop { background: var(--raised); border-color: var(--hair); color: var(--ink); }
+
+  .note {
+    margin: 0 0 16px; padding: 12px 16px; border-radius: 10px;
+    border: 1px solid var(--warn-edge); color: var(--warn-ink); background: var(--warn-bg);
+  }
+
+  /* ---------- controls ---------- */
+  form { display: grid; gap: 16px; }
+  .stack { display: grid; gap: 16px; }
+  .pair { display: grid; gap: 8px; }
+
+  .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--hair); }
+  .tabs label, .seg label { position: relative; display: block; }
+  .tabs input, .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .tabs span {
+    display: block; padding: 8px 0 12px; font-size: 1.125rem; line-height: 1.5rem; font-weight: 500; color: var(--soft);
+    border-bottom: 4px solid transparent; margin-bottom: -1px;
+    transition: color var(--quick) var(--ease), border-color var(--quick) var(--ease);
+  }
+  .tabs input:checked + span { color: var(--ink); border-bottom-color: var(--stripe); }
+  .tabs input:focus-visible + span, .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  textarea {
+    display: block; width: 100%; min-height: 120px; resize: vertical;
+    padding: 12px 16px; border-radius: 10px; border: 1px solid var(--hair); background: var(--raised);
+    transition: border-color var(--quick) var(--ease);
+  }
+  textarea::placeholder { color: var(--muted); }
+  textarea:focus { outline: none; border-color: var(--ink); }
+
+  /* Segments: a recessed track, the chosen one raised. A lone segment is an on/off toggle. */
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--groove); }
+  .seg span {
+    display: grid; place-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px;
+    font-weight: 500; color: var(--soft); white-space: nowrap;
+    transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
+  }
+  .seg input:checked + span { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+  .seg svg { width: 18px; height: 18px; }
+  .row { display: flex; gap: 12px; align-items: stretch; }
+  .row > .seg, .row > .btn { flex: 1; }
+  .row > .seg.solo { flex: none; }
+  .seg.solo span { padding: 0 16px; }
+
+  .slider { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; align-items: baseline; }
+  .slider > span, .label { font-weight: 500; }
+  .slider output { color: var(--soft); font-variant-numeric: tabular-nums; }
+  .slider input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; }
+
+  .label { display: block; margin: 0 0 8px; padding: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .hint { margin: 0; color: var(--soft); }
+  .label ~ .hint { margin-top: 8px; }
+
+  .pick {
+    display: grid; place-items: center; min-height: 48px; border-radius: 10px;
+    border: 1px dashed var(--dash); font-weight: 500; position: relative; cursor: pointer;
+    transition: background-color var(--quick) var(--ease);
+  }
+  .pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .pick:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; cursor: pointer; }
+  .switch > span { font-weight: 500; }
+  .switch small { display: block; font-weight: 400; color: var(--soft); }
+  .switch input {
+    -webkit-appearance: none; appearance: none; flex: none; position: relative;
+    width: 44px; height: 28px; margin: 0; border-radius: 14px; background: var(--track); cursor: pointer;
+    transition: background-color var(--quick) var(--ease);
+  }
+  .switch input::before {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--lift); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+    transition: transform var(--quick) var(--ease);
+  }
+  .switch input:checked { background: var(--ink); }
+  .switch input:checked::before { transform: translateX(16px); }
+
+  @media (hover: hover) {
+    .btn:hover:not(:disabled), .pick:hover { background: var(--lift); }
+    .btn.primary:hover:not(:disabled) { background: var(--well); }
+    .btn.primary.stop:hover:not(:disabled) { background: var(--lift); }
+    .tabs span:hover, .seg span:hover { color: var(--ink); }
+  }
+
+  /* ---------- the paper ---------- */
+  /* On a phone the preview stays in view while the controls scroll under it. */
+  .stage { position: sticky; top: 0; z-index: 1; background: var(--desk); padding: 8px 0; margin: -8px 0; }
+  .well { background: var(--well); border-radius: 20px; overflow: hidden; }
+  .slot { height: 16px; background: var(--well-deep); border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+  .feedpath { max-height: 36vh; max-height: 36svh; overflow-y: auto; padding: 0 16px 16px; }
+  .paper {
+    position: relative; width: min(100%, 448px); margin: 0 auto; min-height: 56px;
+    padding: 8.036% 0; background: var(--paper);   /* same blank border top and bottom as at the sides */
+    filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.4));
+  }
+  .paper::before { /* shade where the strip leaves the printer */
+    content: ""; position: absolute; inset: 0 0 auto; height: 12px;
+    background: linear-gradient(rgb(18 26 32 / 0.28), transparent);
+  }
+  .paper::after { /* tear-bar teeth */
+    content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 5px;
+    background: conic-gradient(from -45deg at 50% 100%, var(--paper) 90deg, transparent 0) 0 0 / 10px 5px repeat-x;
+  }
+  /* 47 mm of print centred on 56 mm paper: the canvas is 376 of 448 dots wide */
+  .paper canvas { display: block; width: 83.93%; height: auto; margin: 0 auto; image-rendering: pixelated; }
+  .caption { margin: 0; padding: 12px 16px 16px; text-align: center; color: var(--on-well); }
+
+  /* ---------- the printer's own sheet ---------- */
+  .sheet {
+    position: fixed; inset: auto 0 0 0; margin: 0 auto; padding: 0; border: 0;
+    width: 100%; max-width: 492px; max-height: 88vh; max-height: 88svh; overflow-y: auto; overscroll-behavior: contain;
+    border-radius: 20px 20px 0 0; background: var(--desk); color: var(--ink);
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 0.12);
+  }
+  .sheet[open] { animation: rise 300ms var(--ease); }
+  .sheet::backdrop { background: var(--veil); }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  .sheet-body { padding: 0 16px calc(16px + env(safe-area-inset-bottom)); }
+  .sheet-head {
+    position: sticky; top: 0; z-index: 1; background: var(--desk);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0 12px;
+  }
+  h2 { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 500; }
+  .group { display: grid; gap: 16px; padding: 20px 0; border-top: 1px solid var(--hair); }
+  summary { font-weight: 500; cursor: pointer; padding: 12px 0; margin: -12px 0; }
+  details[open] > summary { margin-bottom: 4px; }
+  pre {
+    margin: 0; max-height: 220px; overflow: auto; padding: 12px; border-radius: 8px;
+    background: var(--well); color: var(--on-well); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-all;
+  }
+
+  /* ---------- print bar ---------- */
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+    background: var(--desk); border-top: 1px solid var(--hair);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .bar > div { max-width: 460px; margin: 0 auto; display: grid; gap: 8px; }
+  .msg { margin: 0; color: var(--soft); }
+  .msg.bad { color: var(--bad); font-weight: 500; }
+  .progress { height: 4px; border-radius: 2px; background: var(--groove); overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--stripe); transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
+
+  @media (min-width: 900px) {
+    .app, .bar > div { max-width: 944px; }
+    form { grid-template-columns: 400px 1fr; grid-template-rows: auto auto 1fr; column-gap: 48px; }
+    .tabs { grid-column: 1; grid-row: 1; }
+    .panels { grid-column: 1; grid-row: 2; }
+    .sheet { inset: 0; margin: auto; height: fit-content; max-width: 460px; max-height: 80vh; border-radius: 20px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+    .stage { grid-column: 2; grid-row: 1 / -1; align-self: start; top: 16px; padding: 0; margin: 0; }
+    .feedpath { max-height: 68vh; }
+    .bar > div { grid-template-columns: 1fr 400px; align-items: center; }
+    .bar .progress { grid-column: 1 / -1; }
+    .bar .btn { grid-column: 2; }
+    .bar .msg { grid-column: 1; grid-row: 2; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { transition: none !important; }
+    .sheet[open] { animation: none; }
+    .conn[data-state="busy"] .dot { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>X18 Print</h1>
+      <p class="conn" id="conn" data-state="off" role="status"><i class="dot"></i><span id="connText">Not connected</span></p>
+    </div>
+    <div class="actions">
+      <button class="btn" id="openSheet" type="button" aria-haspopup="dialog">Printer</button>
+      <button class="btn" id="connect" type="button">Connect</button>
+    </div>
+  </header>
+
+  <p class="note" id="nobt" hidden>This browser can't use Bluetooth, so it can't print. Open this page in Bluefy on iPhone, or in Chrome or Edge on a computer or Android phone. The preview still works here.</p>
+
+  <form id="form" onsubmit="return false">
+    <div class="tabs" role="radiogroup" aria-label="What to print">
+      <label><input type="radio" name="tab" value="text"><span>Text</span></label>
+      <label><input type="radio" name="tab" value="image"><span>Image</span></label>
+    </div>
+
+    <div class="stage">
+      <section class="well" aria-label="Preview of the print">
+        <div class="slot"></div>
+        <div class="feedpath"><div class="paper"><canvas id="preview" width="376" height="1"></canvas></div></div>
+        <p class="caption" id="caption"></p>
+      </section>
+    </div>
+
+    <div class="panels">
+      <div class="stack" id="panel-text">
+        <textarea name="text" aria-label="Text to print" placeholder="Shopping list, note, label…" autocapitalize="sentences"></textarea>
+        <div class="seg" role="radiogroup" aria-label="Font">
+          <label><input type="radio" name="font" value="sans"><span style="font-family: system-ui, sans-serif">Sans</span></label>
+          <label><input type="radio" name="font" value="serif"><span style="font-family: Georgia, 'Times New Roman', serif">Serif</span></label>
+          <label><input type="radio" name="font" value="mono"><span style="font-family: Menlo, Consolas, 'Courier New', monospace">Mono</span></label>
+        </div>
+        <div class="row">
+          <div class="seg" role="radiogroup" aria-label="Alignment">
+            <label><input type="radio" name="align" value="left" aria-label="Left"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M2.5 7.25h8M2.5 10.75h11M2.5 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
+            <label><input type="radio" name="align" value="center" aria-label="Centre"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M5 7.25h8M3.5 10.75h11M6 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
+            <label><input type="radio" name="align" value="right" aria-label="Right"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M7.5 7.25h8M4.5 10.75h11M9.5 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
+          </div>
+          <div class="seg solo"><label><input type="checkbox" name="bold"><span style="font-weight: 600">Bold</span></label></div>
+        </div>
+        <label class="slider"><span>Size</span><output data-for="size"></output>
+          <input type="range" name="size" min="16" max="160" step="4"></label>
+      </div>
+
+      <div class="stack" id="panel-image">
+        <label class="pick"><span id="pickLabel">Choose or take a photo</span><input type="file" id="file" accept="image/*"></label>
+        <div class="pair">
+          <label class="slider"><span>Brightness</span><output data-for="brightness"></output>
+            <input type="range" name="brightness" min="-100" max="100" step="5"></label>
+          <label class="slider"><span>Contrast</span><output data-for="contrast"></output>
+            <input type="range" name="contrast" min="-100" max="100" step="5"></label>
+        </div>
+        <fieldset>
+          <legend class="label">Shading</legend>
+          <div class="seg">
+            <label title="Floyd–Steinberg dithering"><input type="radio" name="dither" value="fs"><span>Smooth</span></label>
+            <label title="Atkinson dithering"><input type="radio" name="dither" value="atkinson"><span>Crisp</span></label>
+            <label title="Plain threshold, no dithering"><input type="radio" name="dither" value="threshold"><span>Solid</span></label>
+          </div>
+        </fieldset>
+        <label class="switch"><span>Turn sideways<small>For long banners</small></span><input type="checkbox" name="rotate"></label>
+      </div>
+    </div>
+
+    <!-- Everything that belongs to the printer rather than to the picture. Saved per printer. -->
+    <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
+      <div class="sheet-body">
+        <div class="sheet-head">
+          <div>
+            <h2 id="sheetTitle">Printer</h2>
+            <p class="hint" id="sheetFor"></p>
+          </div>
+          <button class="btn" id="sheetClose" type="button">Done</button>
+        </div>
+
+        <div class="group">
+          <label class="slider"><span>Darkness</span><output data-for="energy"></output>
+            <input type="range" name="energy" min="6000" max="18000" step="500"></label>
+        </div>
+
+        <div class="group">
+          <div class="pair">
+            <label class="slider"><span>Pull back before printing</span><output data-for="before"></output>
+              <input type="range" name="before" min="0" max="80" step="4"></label>
+            <label class="slider"><span>Feed after printing</span><output data-for="after"></output>
+              <input type="range" name="after" min="0" max="200" step="4"></label>
+            <p class="hint">More pull-back shrinks the gap above the print. More feed grows the gap below it.</p>
+          </div>
+          <div>
+            <span class="label">Move the paper</span>
+            <div class="row">
+              <button class="btn" id="back" type="button">Pull back</button>
+              <button class="btn" id="forward" type="button">Feed out</button>
+            </div>
+            <p class="hint">About 2 mm per tap. After fitting a new roll, pull back until the edge sits just past the tear bar.</p>
+          </div>
+        </div>
+
+        <div class="group">
+          <label class="switch"><span>Send slowly<small>Try this if prints come out with gaps or garbage</small></span><input type="checkbox" name="slow"></label>
+          <div class="pair">
+            <button class="btn" id="showAll" type="button">Show all nearby devices</button>
+            <p class="hint">Use this if the printer isn't in the list when you connect. Its name starts with X18.</p>
+          </div>
+          <div class="pair">
+            <button class="btn" id="forget" type="button">Forget this printer</button>
+            <p class="hint">Removes the printer and its settings from this browser</p>
+          </div>
+        </div>
+
+        <details class="group">
+          <summary>Connection log</summary>
+          <pre id="log" aria-label="Connection log"></pre>
+        </details>
+      </div>
+    </dialog>
+  </form>
+</div>
+
+<footer class="bar">
+  <div>
+    <div class="progress" id="progress" hidden><i></i></div>
+    <button class="btn primary" id="print" type="button" disabled>Print</button>
+    <p class="msg" id="msg" role="status" hidden></p>
+  </div>
+</footer>
+
+<script type="module">
+import { WIDTH, packRows, Printer } from './printer.js';
+
+const VERSION = '2026-12-04 k';
+const MAX_ROWS = 6000;                 // 750 mm; keeps runaway banners in check
+const DOTS_PER_MM = 8;
+// The head prints 384 dots (48 mm), but on the X18 this was tuned on the paper sits 0.5 mm
+// off-centre: a full-width print measured 4.5 mm blank on one side and 3.5 mm on the other. Leaving the
+// first 8 dots of each line blank (SHIFT) gives 4.5 mm on both sides, so pictures are drawn
+// 376 dots (47 mm) wide. Blanking the last 8 dots instead was tried and gave 3.5 / 5.5 mm.
+const AREA = 376;
+const FONTS = {
+  sans: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  mono: 'Menlo, Consolas, "Courier New", monospace',
+};
+const $ = (id) => document.getElementById(id);
+
+// ---------- settings ----------
+// Two kinds, kept apart. Picture settings describe what to print and are the same for any printer.
+// Printer settings belong to one printer and are saved under its name.
+const PICTURE = {
+  tab: 'text', text: '', size: 36, bold: false, align: 'left', font: 'sans',
+  brightness: 0, contrast: 0, dither: 'fs', rotate: false,
+};
+const PRINTER = {
+  energy: 12000, slow: false,
+  // Even 4.5 mm border. Measured on a real X18 with before 28 / after 100:
+  // 4.5 mm blank above the print, 5.5 mm below. So after is 8 dots (1 mm) less.
+  before: 28, after: 92,
+};
+const state = { ...PICTURE, ...PRINTER };
+
+const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+const take = (from, shape) => { for (const k in shape) if (typeof from?.[k] === typeof shape[k]) state[k] = from[k]; };
+const pick = (shape) => Object.fromEntries(Object.keys(shape).map((k) => [k, state[k]]));
+
+// The printer chosen last time, kept across reloads. Its name is the key for its settings:
+// the browser's own device id can change between browser sessions, the name does not.
+const KNOWN = 'x18-printer';
+const PROFILES = 'x18-printer-settings';
+const known = () => read(KNOWN, null);
+const profileKey = () => { const k = known(); return k ? k.name || k.id : ''; };   // '' = no printer yet
+
+{
+  const saved = read('x18-print', {});
+  take(saved, PICTURE);
+  const profiles = read(PROFILES, {});
+  // Before per-printer settings existed they lived with the picture settings; carry those over once.
+  take(profiles[profileKey()] ?? profiles[''] ?? (saved.v === 2 ? saved : null), PRINTER);
+  if (!(profileKey() in profiles)) write(PROFILES, { ...profiles, [profileKey()]: pick(PRINTER) });
+}
+const save = () => {
+  write('x18-print', pick(PICTURE));
+  write(PROFILES, { ...read(PROFILES, {}), [profileKey()]: pick(PRINTER) });
+};
+
+const signed = (v) => (v > 0 ? `+${v}` : `${v}`);
+const SHOW = {
+  size: (v) => `${v / DOTS_PER_MM} mm`,
+  brightness: signed, contrast: signed, energy: String,
+  before: (v) => `${v / DOTS_PER_MM} mm`, after: (v) => `${v / DOTS_PER_MM} mm`,
+};
+
+const form = $('form');
+function fillControls() {
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') el.checked = state[el.name];
+    else if (el.type === 'radio') el.checked = el.value === state[el.name];
+    else el.value = state[el.name];
+  }
+}
+fillControls();
+form.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.name) return;
+  state[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+  save();
+  update();
+});
+
+// Called when the remembered printer changes. A printer seen before gets its own settings back.
+// A new one starts from the defaults, or from what was set while no printer was chosen yet.
+// Passing null forgets the current printer.
+function switchPrinter(device) {
+  const profiles = read(PROFILES, {});
+  if (device) {
+    const unclaimed = profiles[''];
+    write(KNOWN, { id: device.id, name: device.name || '' });
+    Object.assign(state, PRINTER);
+    take(profiles[profileKey()] ?? unclaimed, PRINTER);
+    delete profiles[''];
+  } else {
+    delete profiles[profileKey()];
+    try { localStorage.removeItem(KNOWN); } catch {}
+    Object.assign(state, PRINTER);
+  }
+  write(PROFILES, { ...profiles, [profileKey()]: pick(PRINTER) });
+  fillControls();
+  update();
+}
+
+// ---------- text → bits ----------
+const work = document.createElement('canvas');
+const wctx = work.getContext('2d', { willReadFrequently: true });
+
+function wrap(ctx, text, maxW) {
+  const lines = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width <= maxW) { line = test; continue; }
+      if (line) lines.push(line);
+      line = '';
+      for (const ch of word) {          // a word wider than the paper: break it anywhere
+        if (line && ctx.measureText(line + ch).width > maxW) { lines.push(line); line = ch; } else line += ch;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+function luma(px, n) {
+  const g = new Uint8Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = (px[j] * 299 + px[j + 1] * 587 + px[j + 2] * 114) / 1000;
+  return g;
+}
+
+function renderText(s) {
+  const text = s.text.replace(/\s+$/, '');
+  if (!text) return null;
+  const pad = 4, top = 4;
+  const font = `${s.bold ? 700 : 400} ${s.size}px ${FONTS[s.font]}`;
+  wctx.font = font;
+  const lineH = Math.round(s.size * 1.25);
+  const lines = wrap(wctx, text, AREA - pad * 2).slice(0, Math.floor(MAX_ROWS / lineH));
+  const height = lines.length * lineH + top * 2;
+  work.width = AREA; work.height = height;       // also clears the canvas and its settings
+  wctx.fillStyle = '#fff'; wctx.fillRect(0, 0, AREA, height);
+  wctx.fillStyle = '#000'; wctx.font = font; wctx.textBaseline = 'middle'; wctx.textAlign = s.align;
+  const x = s.align === 'left' ? pad : s.align === 'center' ? AREA / 2 : AREA - pad;
+  lines.forEach((l, i) => wctx.fillText(l.trimEnd(), x, top + i * lineH + lineH / 2));
+  const g = luma(wctx.getImageData(0, 0, AREA, height).data, AREA * height);
+  const bits = new Uint8Array(g.length);
+  for (let i = 0; i < g.length; i++) bits[i] = g[i] < 140 ? 1 : 0;   // plain threshold keeps letters crisp
+  return { bits, height };
+}
+
+// ---------- image → bits ----------
+let image = null;   // { src: canvas, w, h, gray: { [rotate]: { g, height } } }
+
+// Halves a picture until it is under twice the wanted width; one big jump would alias.
+function shrink(src, w, h, wantW) {
+  while (w > wantW * 2) {
+    const nw = Math.max(wantW, Math.ceil(w / 2)), nh = Math.max(1, Math.round(h * nw / w));
+    const c = document.createElement('canvas'); c.width = nw; c.height = nh;
+    c.getContext('2d').drawImage(src, 0, 0, nw, nh);
+    src = c; w = nw; h = nh;
+  }
+  return { src, w, h };
+}
+
+async function loadImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight;
+    // Keep a copy just big enough for either orientation, and let the original go.
+    const keepW = Math.min(w, MAX_ROWS, Math.max(AREA, Math.ceil(AREA * w / h)));
+    let small = shrink(img, w, h, keepW);
+    if (small.src === img) {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0);
+      small = { src: c, w, h };
+    }
+    image = { ...small, gray: {} };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function grayOf(im, rotate) {
+  if (im.gray[rotate]) return im.gray[rotate];
+  const height = Math.max(1, Math.min(MAX_ROWS, Math.round(AREA * (rotate ? im.w / im.h : im.h / im.w))));
+  const { src } = shrink(im.src, im.w, im.h, rotate ? height : AREA);
+  work.width = AREA; work.height = height;
+  wctx.fillStyle = '#fff'; wctx.fillRect(0, 0, AREA, height);    // transparent areas print as blank paper
+  wctx.imageSmoothingQuality = 'high';
+  if (rotate) { wctx.translate(AREA, 0); wctx.rotate(Math.PI / 2); wctx.drawImage(src, 0, 0, height, AREA); }
+  else wctx.drawImage(src, 0, 0, AREA, height);
+  const g = luma(wctx.getImageData(0, 0, AREA, height).data, AREA * height);
+  return (im.gray[rotate] = { g, height });
+}
+
+function renderImage(s) {
+  if (!image) return null;
+  const { g, height } = grayOf(image, s.rotate);
+  const w = AREA, n = g.length;
+  const gain = s.contrast >= 0 ? 1 + s.contrast / 50 : 1 + s.contrast / 100;
+  const lift = s.brightness * 1.28;
+  const f = new Float32Array(n);
+  for (let i = 0; i < n; i++) f[i] = Math.max(0, Math.min(255, (g[i] - 128) * gain + 128 + lift));
+  const bits = new Uint8Array(n);
+  if (s.dither === 'threshold') {
+    for (let i = 0; i < n; i++) bits[i] = f[i] < 128 ? 1 : 0;
+    return { bits, height };
+  }
+  const atkinson = s.dither === 'atkinson';
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < w; x++, i++) {
+      const black = f[i] < 128;
+      bits[i] = black ? 1 : 0;
+      const err = f[i] - (black ? 0 : 255);
+      const below = y + 1 < height;
+      if (atkinson) {
+        const e = err / 8;
+        if (x + 1 < w) f[i + 1] += e;
+        if (x + 2 < w) f[i + 2] += e;
+        if (below) {
+          if (x > 0) f[i + w - 1] += e;
+          f[i + w] += e;
+          if (x + 1 < w) f[i + w + 1] += e;
+        }
+        if (y + 2 < height) f[i + 2 * w] += e;
+      } else {
+        if (x + 1 < w) f[i + 1] += err * 7 / 16;
+        if (below) {
+          if (x > 0) f[i + w - 1] += err * 3 / 16;
+          f[i + w] += err * 5 / 16;
+          if (x + 1 < w) f[i + w + 1] += err / 16;
+        }
+      }
+    }
+  }
+  return { bits, height };
+}
+
+// Pads the drawn picture out to the head's full width; the first SHIFT dots of each line stay blank.
+const SHIFT = WIDTH - AREA;
+function fullWidth(bits, height) {
+  const out = new Uint8Array(WIDTH * height);
+  for (let y = 0; y < height; y++) out.set(bits.subarray(y * AREA, (y + 1) * AREA), y * WIDTH + SHIFT);
+  return out;
+}
+
+// ---------- preview ----------
+const preview = $('preview');
+const pctx = preview.getContext('2d');
+const INK = 0xff261e1c;   // little-endian RGBA for a near-black #1C1E26
+let current = null;       // { bits, height } exactly as it will print
+let queued = false;
+
+function render() {
+  queued = false;
+  try {
+    current = state.tab === 'text' ? renderText(state) : renderImage(state);
+  } catch (e) {
+    current = null;
+    say(`Couldn't draw the preview: ${e.message}`, true);
+  }
+  if (current) {
+    preview.width = AREA; preview.height = current.height;
+    const im = pctx.createImageData(AREA, current.height);
+    const out = new Uint32Array(im.data.buffer);
+    for (let i = 0; i < out.length; i++) if (current.bits[i]) out[i] = INK;
+    pctx.putImageData(im, 0, 0);
+    const mm = Math.round(current.height / DOTS_PER_MM);
+    $('caption').textContent = `Prints at ${AREA / DOTS_PER_MM} mm wide, ${mm} mm long`;
+  } else {
+    preview.width = AREA; preview.height = 1;
+    $('caption').textContent = state.tab === 'text' ? 'Type something and it appears here' : 'Choose a photo and it appears here';
+  }
+  refreshPrint();
+}
+
+function update() {
+  const k = known();
+  $('sheetFor').textContent = k ? `Settings for ${k.name || 'this printer'}` : 'No printer yet. These settings go to the first one you connect';
+  $('panel-text').hidden = state.tab !== 'text';
+  $('panel-image').hidden = state.tab !== 'image';
+  for (const o of document.querySelectorAll('output[data-for]')) o.textContent = SHOW[o.dataset.for](state[o.dataset.for]);
+  printer.slow = state.slow;
+  if (!queued) { queued = true; requestAnimationFrame(render); }
+}
+
+$('file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    await loadImage(file);
+    $('pickLabel').textContent = 'Choose a different photo';
+    say('');
+  } catch (err) {
+    say("Couldn't open that picture. Try a JPEG or PNG.", true);
+    log(`image failed: ${err.message}`);
+  }
+  update();
+});
+
+// ---------- printer ----------
+const hasBluetooth = !!navigator.bluetooth;
+const logEl = $('log');
+const logLines = [`page version ${VERSION}`, hasBluetooth ? 'Web Bluetooth available' : 'no Web Bluetooth in this browser'];
+function log(line) {
+  logLines.push(`${new Date().toLocaleTimeString([], { hour12: false })}  ${line}`);
+  if (logLines.length > 200) logLines.shift();
+  logEl.textContent = logLines.join('\n');
+  logEl.scrollTop = logEl.scrollHeight;
+}
+logEl.textContent = logLines.join('\n');
+
+const printer = new Printer(log);
+let printing = false, connecting = false, askAgain = false;
+let manualOff = false;    // the user tapped Disconnect, so don't reconnect behind their back
+
+const remember = () => {
+  manualOff = false;
+  const k = known();
+  if (!k || k.id !== printer.device.id || k.name !== (printer.device.name || '')) switchPrinter(printer.device);
+};
+
+function say(text, bad = false) {
+  const el = $('msg');
+  el.textContent = text; el.hidden = !text; el.classList.toggle('bad', bad);
+}
+function setConn(stateName, text) {
+  $('conn').dataset.state = stateName;
+  $('connText').textContent = text;
+  $('connect').textContent = printer.connected ? 'Disconnect' : 'Connect';
+  refreshPrint();
+}
+function refreshPrint() {
+  $('connect').disabled = !hasBluetooth || connecting || printing;
+  for (const id of ['showAll', 'back', 'forward', 'forget']) $(id).disabled = !hasBluetooth || connecting || printing;
+  const b = $('print');
+  b.textContent = printing ? 'Stop' : 'Print';
+  b.classList.toggle('stop', printing);
+  b.disabled = !hasBluetooth || connecting || (!printing && !current);
+}
+
+printer.onStatus = (s) => {
+  if (s === 'connected') setConn('ok', 'Connected');
+  else if (s === 'ready') setConn('ok', printing ? 'Printing' : 'Ready');
+  else if (s === 'disconnected') setConn('off', 'Not connected');
+  else setConn('warn', s[0].toUpperCase() + s.slice(1));
+};
+
+// Returns true once connected. Call from a tap: the browser's device list needs one.
+async function connect(showAll = false) {
+  connecting = true;
+  setConn('busy', 'Connecting…');
+  say('');
+  try {
+    // A printer restored after a reload goes straight to the list on a tap: the quiet attempt already ran.
+    if (printer.device && !printer.unseen && !showAll && !askAgain) {
+      try { await printer.reconnect(); remember(); return true; }
+      catch (e) { log(`reconnect failed: ${e.message}`); }
+    }
+    await printer.connect(showAll);
+    askAgain = false;
+    remember();
+    return true;
+  } catch (e) {
+    log(`connect failed: ${e.name}: ${e.message}`);
+    askAgain = true;
+    if (/adapter/i.test(e.message)) say("This device's Bluetooth is off or missing. Turn Bluetooth on, then tap Connect.", true);
+    else if (e.name === 'NotFoundError') say('No printer picked. If it wasn\'t in the list, open Printer and show all nearby devices.');
+    else if (e.name === 'SecurityError') say('Tap Connect once more to pick the printer.');
+    else say(`Couldn't connect: ${e.message}. Check the printer is on and no other app is using it.`, true);
+    return false;
+  } finally {
+    connecting = false;
+    if (!printer.connected) setConn('off', 'Not connected'); else refreshPrint();
+  }
+}
+
+// Reconnects to the remembered printer with no tap and no list. Used when the page opens and
+// when you come back to it; it tries once and stays quiet if the printer isn't there.
+let toldNoRestore = false;
+async function quietConnect(why) {
+  const k = known();
+  if (!hasBluetooth || !k || manualOff || connecting || printing || printer.connected) return;
+  connecting = true;
+  refreshPrint();
+  try {
+    if (!printer.device && !(await printer.restore(k.id))) {
+      if (!toldNoRestore) log("this browser can't reconnect by itself after a reload; tap Connect");
+      toldNoRestore = true;
+      return;
+    }
+    setConn('busy', `Looking for ${k.name || 'the printer'}…`);
+    log(`reconnecting (${why})`);
+    await printer.reconnect({ timeout: 15000 });
+    remember();
+  } catch (e) {
+    log(`couldn't reconnect: ${e.message}`);
+  } finally {
+    connecting = false;
+    if (!printer.connected) setConn('off', 'Not connected'); else refreshPrint();
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') quietConnect('back on the page');
+});
+
+$('connect').addEventListener('click', () => {
+  if (printer.connected) { manualOff = true; printer.disconnect(); return; }
+  connect(false);
+});
+$('forget').addEventListener('click', async () => {
+  await printer.forget();
+  switchPrinter(null);
+  askAgain = false;
+  log('printer forgotten');
+  setConn('off', 'Not connected');
+  say('Printer forgotten. Tap Connect to pick one.');
+});
+
+// The printer's sheet
+const sheet = $('sheet');
+$('openSheet').addEventListener('click', () => {
+  if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', '');
+});
+$('sheetClose').addEventListener('click', () => { if (sheet.close) sheet.close(); else sheet.removeAttribute('open'); });
+sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });   // a tap on the dimmed page
+$('showAll').addEventListener('click', () => connect(true));
+
+$('print').addEventListener('click', async () => {
+  if (printing) { printer.stop(); say('Stopping…'); return; }
+  if (queued) render();     // a change is still waiting to be drawn: print what the controls say now
+  if (!current) return;
+  const job = current;
+  if (!printer.connected && !(await connect(false))) return;
+  printing = true;
+  const bar = $('progress');
+  bar.hidden = false; bar.firstElementChild.style.transform = 'scaleX(0)';
+  setConn('ok', 'Printing');
+  say('');
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    const rows = packRows(fullWidth(job.bits, job.height), job.height);
+    log(`printing ${rows.length} lines, darkness ${state.energy}, pull back ${state.before}, feed ${state.after}${state.slow ? ', slow' : ''}`);
+    const t0 = performance.now();
+    const done = await printer.print(rows, { energy: state.energy, feed: state.after, pullBack: state.before }, (p) => {
+      bar.firstElementChild.style.transform = `scaleX(${p.toFixed(4)})`;
+    });
+    log(`${done ? 'sent' : 'stopped'} after ${((performance.now() - t0) / 1000).toFixed(1)} s, chunk ${printer.chunk}`);
+    say(done ? 'Printed' : 'Stopped');
+  } catch (e) {
+    log(`print failed: ${e.name}: ${e.message}`);
+    say(`Printing stopped: ${e.message}.`, true);
+  } finally {
+    printing = false;
+    bar.hidden = true;
+    try { await lock?.release(); } catch {}
+    if (printer.connected) setConn('ok', 'Ready'); else setConn('off', 'Not connected');
+  }
+});
+
+// Paper position: one tap moves 16 dots, 2 mm at the head's 8 dots per mm.
+const STEP = 16;
+async function movePaper(dots) {
+  if (printing) return;
+  if (!printer.connected && !(await connect(false))) return;
+  try {
+    await printer.movePaper(dots);
+    log(`paper ${dots < 0 ? 'back' : 'out'} ${Math.abs(dots)} dots`);
+  } catch (e) {
+    log(`move failed: ${e.name}: ${e.message}`);
+    say(`Couldn't move the paper: ${e.message}.`, true);
+  }
+}
+$('back').addEventListener('click', () => movePaper(-STEP));
+$('forward').addEventListener('click', () => movePaper(STEP));
+
+$('nobt').hidden = hasBluetooth;
+if (hasBluetooth) log(`reconnecting without the device list: ${navigator.bluetooth.getDevices ? 'offered' : 'not offered'} by this browser`);
+quietConnect('page opened');
+navigator.bluetooth?.getAvailability?.().then((on) => {
+  log(`Bluetooth radio ${on ? 'found' : 'not found'}`);
+  if (!on) say("This device's Bluetooth is off or missing. Turn Bluetooth on, then tap Connect.", true);
+}).catch(() => {});
+update();
+refreshPrint();
+</script>
+</body>
+</html>
