@@ -49,7 +49,9 @@ The printer always leaves some blank paper around a print:
 - **Top:** the paper between the print head and the tear bar is already past the head when a print starts.
 - **Bottom:** whatever is fed after the last line, minus that same distance.
 
-The defaults (pull back 3.5 mm, feed 11.5 mm, print 47 mm wide) gave 4.5 mm on every side on the unit this was tuned on. If yours differs, tap **Printer** and move the two sliders under Darkness: more pull-back shrinks the top gap, more feed grows the bottom gap. The values are saved for that printer. Tear the paper at the tear bar before printing so the edge starts in a known place.
+The defaults (pull back 3.5 mm, feed 11.5 mm, print 47 mm wide) gave 4.5 mm on every side on the unit this was tuned on. If yours differs, tap **Printer** and move the two sliders under Darkness: more pull-back shrinks the top gap, more feed grows the bottom gap. The values are saved for that printer.
+
+The paper doesn't sit exactly centred under the print head, and it can sit a little differently after a new roll. If one side gap is wider, use **Move the print sideways** in the same sheet: move the print towards the wider gap by half the difference. Tear the paper at the tear bar before printing so the edge starts in a known place.
 
 ## If something goes wrong
 

@@ -24,7 +24,7 @@ A static web page that prints text and photos on an X18 pocket thermal printer o
 
 - **Two kinds of settings, kept apart.** Picture settings (`PICTURE`: tab, text, font, size, brightness, shading…) are on the main page and saved under `x18-print`. Printer settings (`PRINTER`: darkness, pull-back, feed, send slowly) are in the Printer sheet, a `<dialog>` inside the form, and saved per printer under `x18-printer-settings`, keyed by the printer's name. `x18-printer` holds the last printer. `switchPrinter()` swaps profiles when a different printer connects or one is forgotten. All storage access is wrapped in try/catch.
 - A new control goes on the main page only if it changes the picture; anything about the device goes in the sheet.
-- Text and photos are drawn `AREA` = 376 dots wide. `fullWidth()` pads each line to the head's 384 dots, leaving the first 8 blank, which centres the print on the paper.
+- **The print is centred on the paper by a per-printer setting, `centre`** (dots, positive = towards the picture's right). The paper does not sit centred under the head and can sit differently after a new roll, so this cannot be a constant. `placePrint()` derives `AREA` (the picture's width: 384 − 2·|centre|) and `SHIFT` (where each line starts); `fullWidth()` pads each line to the head's 384 dots.
 - `render()` produces `current = { bits, height }`; the preview canvas and the print job both come from it, so the preview is exact.
 - `Printer.print(rows, { energy, feed, pullBack })` sends an optional pull-back, then the job from `buildJob`. `stop()` finishes the current line and then sends the normal closing commands.
 - **Write size is measured at connect time** (`Printer._measure`). Some browsers silently drop a write longer than the link allows, with no error. A status query (`A3`) is 9 bytes and always answered, so one write holding n queries should bring n replies; the largest of 180 / 99 / 54 / 18 bytes that arrives whole becomes the chunk size. "Send slowly" caps it at 60 bytes every 30 ms.
@@ -54,7 +54,8 @@ The look was set with an audit against the unslop skill's checklist. Keep to it 
 ## Calibration (measured on a real X18)
 
 - Border target is 4.5 mm on all four sides.
-- Defaults: `before` 28 dots (pull back 3.5 mm), `after` 92 dots (feed 11.5 mm), 8 blank dots at the start of each line.
+- Defaults: `before` 28 dots (pull back 3.5 mm), `after` 92 dots (feed 11.5 mm), `centre` 4 dots (print 47 mm wide, starting 8 dots into each line).
+- Sideways position is not stable: the same settings gave 4.5 / 4.5 mm side gaps on 2026-12-04 and 3.5 / 5.5 mm later the same day, with no code change. Treat it as something the user re-adjusts, not a constant to re-measure.
 - Roughly 8 mm of paper sits between the print head and the tear bar.
 - Darkness 12000 prints well; the slider runs 6000 to 18000 although the protocol allows up to 65535.
 

@@ -368,6 +368,11 @@
               <input type="range" name="after" min="0" max="200" step="4"></label>
             <p class="hint">More pull-back shrinks the gap above the print. More feed grows the gap below it.</p>
           </div>
+          <div class="pair">
+            <label class="slider"><span>Move the print sideways</span><output data-for="centre"></output>
+              <input type="range" name="centre" min="-12" max="12" step="4"></label>
+            <p class="hint">If the blank gap is wider on one side, move the print towards that side by half the difference. Left and right are as you read the print. The paper can sit differently after a new roll.</p>
+          </div>
           <div>
             <span class="label">Move the paper</span>
             <div class="row">
@@ -410,14 +415,16 @@
 <script type="module">
 import { WIDTH, packRows, Printer, errorText } from './printer.js';
 
-const VERSION = '2026-12-04 o';
+const VERSION = '2026-12-04 p';
 const MAX_ROWS = 6000;                 // 750 mm; keeps runaway banners in check
 const DOTS_PER_MM = 8;
-// The head prints 384 dots (48 mm), but on the X18 this was tuned on the paper sits 0.5 mm
-// off-centre: a full-width print measured 4.5 mm blank on one side and 3.5 mm on the other. Leaving the
-// first 8 dots of each line blank (SHIFT) gives 4.5 mm on both sides, so pictures are drawn
-// 376 dots (47 mm) wide. Blanking the last 8 dots instead was tried and gave 3.5 / 5.5 mm.
-const AREA = 376;
+// The head prints 384 dots (48 mm) on 56 mm paper, but the paper does not sit centred under it,
+// and it can sit differently from one roll to the next (measured: 0.5 mm off, later 1 mm the
+// other way). So the print is moved sideways by a per-printer setting, `centre`: how far the
+// paper's middle is from the head's middle, in dots, positive towards the end of a line (the
+// picture's right). The picture is drawn AREA dots wide, as wide as still fits centred on the
+// paper, and starts SHIFT dots into each line. Both follow from `centre` in placePrint().
+let AREA = 376, SHIFT = 8;
 const FONTS = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
   serif: 'Georgia, "Times New Roman", serif',
@@ -437,6 +444,7 @@ const PRINTER = {
   // Even 4.5 mm border. Measured on a real X18 with before 28 / after 100:
   // 4.5 mm blank above the print, 5.5 mm below. So after is 8 dots (1 mm) less.
   before: 28, after: 92,
+  centre: 4,   // see AREA above; 4 dots = the print sits 0.5 mm towards the right
 };
 const state = { ...PICTURE, ...PRINTER };
 
@@ -470,7 +478,13 @@ const SHOW = {
   size: (v) => `${v / DOTS_PER_MM} mm`,
   brightness: signed, contrast: signed, energy: String,
   before: (v) => `${v / DOTS_PER_MM} mm`, after: (v) => `${v / DOTS_PER_MM} mm`,
+  centre: (v) => (v ? `${Math.abs(v) / DOTS_PER_MM} mm ${v > 0 ? 'right' : 'left'}` : 'none'),
 };
+function placePrint() {
+  const area = WIDTH - 2 * Math.abs(state.centre);
+  SHIFT = state.centre > 0 ? 2 * state.centre : 0;
+  if (area !== AREA) { AREA = area; if (image) image.gray = {}; }   // pictures are redrawn at the new width
+}
 
 const form = $('form');
 function fillControls() {
@@ -581,7 +595,7 @@ async function loadImage(file) {
     await img.decode();
     const w = img.naturalWidth, h = img.naturalHeight;
     // Keep a copy just big enough for either orientation, and let the original go.
-    const keepW = Math.min(w, MAX_ROWS, Math.max(AREA, Math.ceil(AREA * w / h)));
+    const keepW = Math.min(w, MAX_ROWS, Math.max(WIDTH, Math.ceil(WIDTH * w / h)));
     let small = shrink(img, w, h, keepW);
     if (small.src === img) {
       const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -650,8 +664,7 @@ function renderImage(s) {
   return { bits, height };
 }
 
-// Pads the drawn picture out to the head's full width; the first SHIFT dots of each line stay blank.
-const SHIFT = WIDTH - AREA;
+// Pads the drawn picture out to the head's full width, starting SHIFT dots into each line.
 function fullWidth(bits, height) {
   const out = new Uint8Array(WIDTH * height);
   for (let y = 0; y < height; y++) out.set(bits.subarray(y * AREA, (y + 1) * AREA), y * WIDTH + SHIFT);
@@ -667,6 +680,7 @@ let queued = false;
 
 function render() {
   queued = false;
+  placePrint();
   try {
     current = state.tab === 'text' ? renderText(state) : renderImage(state);
   } catch (e) {
@@ -675,6 +689,7 @@ function render() {
   }
   if (current) {
     preview.width = AREA; preview.height = current.height;
+    preview.style.width = `${(AREA / 448 * 100).toFixed(3)}%`;       // the paper is 448 dots wide
     const im = pctx.createImageData(AREA, current.height);
     const out = new Uint32Array(im.data.buffer);
     for (let i = 0; i < out.length; i++) if (current.bits[i]) out[i] = INK;
