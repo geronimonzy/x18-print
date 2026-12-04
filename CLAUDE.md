@@ -28,7 +28,9 @@ A static web page that prints text and photos on an X18 pocket thermal printer o
 - `render()` produces `current = { bits, height }`; the preview canvas and the print job both come from it, so the preview is exact.
 - `Printer.print(rows, { energy, feed, pullBack })` sends an optional pull-back, then the job from `buildJob`. `stop()` finishes the current line and then sends the normal closing commands.
 - **Write size is measured at connect time** (`Printer._measure`). Some browsers silently drop a write longer than the link allows, with no error. A status query (`A3`) is 9 bytes and always answered, so one write holding n queries should bring n replies; the largest of 180 / 99 / 54 / 18 bytes that arrives whole becomes the chunk size. "Send slowly" caps it at 60 bytes every 30 ms.
-- Every write hands over a buffer of exactly the bytes to send, never a slice of a larger one.
+- Every write hands over a buffer of exactly the bytes to send, never a slice of a larger one. Bluefy sent nothing usable when given slices; this was the cause of "sent without error, nothing printed".
+- **Sending is paced at `Printer.rate` = 4000 bytes a second.** The printer prints about 40 lines (2.3 kB) a second and buffers the rest, so going faster gains nothing. At about 11 kB a second Bluefy on iOS intermittently lost the end of a long job, with no error.
+- **The printer's replies say what arrived.** A job opens and closes with a status query. The first is answered at once; the last only when everything before it has been printed (501 lines: about 12 s after the start). `print()` waits for that reply, and if it never comes it sends the closing commands (feed, lattice end) once more so the paper still comes out. `unfinished` is set if even that brings no reply.
 - A print that brings no status reply at all is reported as "Nothing reached the printer" instead of "Printed" (`Printer.unanswered`).
 - Errors from Web Bluetooth are not always `Error` objects (Bluefy rejects with bare values). Use `errorText(e)`, never `e.message` directly.
 - Reconnecting: within one page load `reconnect()` needs no device list. After a reload it only works where the browser offers `navigator.bluetooth.getDevices()` and keeps permissions; `quietConnect()` tries once on page open and when the tab becomes visible again. The connection is held for as long as the page is open.
@@ -58,8 +60,8 @@ Don't change these defaults without a new measurement from a real printer.
 ## What is verified
 
 - **On a real X18, from Chrome on Windows:** connect, print, feed, pull back, the border defaults.
-- **Simulated only:** Stop, slow sending, reconnect after reload, forget, per-printer settings.
-- **Seen in Bluefy 3.9.3 on iOS 18 (2026-12-04):** connecting through "Show all nearby devices" works, status replies arrive, and `getDevices()` is offered. Printing with 180-byte and 60-byte writes sent everything without error and printed nothing, which led to the measured write size above. Whether that fix works there is not yet confirmed.
+- **Simulated only:** Stop, slow sending, reconnect after reload, forget, per-printer settings, resending a lost end of job.
+- **On a real X18, from Bluefy 3.9.3 on iOS 18 (2026-12-04):** connecting through "Show all nearby devices", status replies, the measured write size (180 bytes arrives whole), and printing text and pictures. `getDevices()` is offered. One 501-line picture in three lost its ending at the old sending speed; the pacing and the end-of-job check that followed are not yet confirmed there.
 - **Unverified:** the device filter in Bluefy and whether it reconnects after a reload; the meaning of the status bits (0x01 no paper, 0x02 cover open, 0x04 overheat, 0x08 low battery come from other cat-printer code); flow-control pause packets (`AE`), which are handled but have never been seen.
 
 ## Testing

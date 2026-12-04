@@ -5,7 +5,7 @@ const check = (label, ok) => { console.log(`${label}: ${ok}`); if (!ok) failed =
 import { Printer, buildJob } from '../printer.js';
 const rows = Array.from({ length: 200 }, (_, y) => Uint8Array.from({ length: 48 }, (_, x) => (x * 7 + y) & 255));
 function fake(stopAfter) {
-  const p = new Printer(); const got = [];
+  const p = new Printer(); const got = []; p.rate = Infinity;   // no pacing in tests
   p.device = { gatt: { connected: true } };
   p.tx = { writeValueWithoutResponse: async (b) => { got.push(...b); if (stopAfter && got.length >= stopAfter) p.stop(); } };
   return { p, got };

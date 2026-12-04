@@ -91,6 +91,22 @@ for (const [maxWrite, want] of [[20, 18], [60, 54], [182, 180], [9, 9]]) {
   await p.print([new Uint8Array(48)], {});
   check('a printer that never replies keeps the default chunk and is not flagged', p.chunk === 180 && p.unanswered === false && Date.now() - t0 < 4000); }
 
+// The end of a job gets lost on the way: the closing commands are sent again, so the paper still comes out.
+{ const d = fakeDevice({ canWatch: false }); browser([d]); const p = new Printer(); p.lines = []; p.log = (l) => p.lines.push(l); p.rate = Infinity;
+  await p.restore('abc'); await p.reconnect({ timeout: 500 });
+  const rows = Array.from({ length: 30 }, () => new Uint8Array(48).fill(0x55));
+  const job = buildJob(rows, {}); const tail = Buffer.from(job.slice(job.length - 47)).toString('hex');
+  const real = p.tx.writeValueWithoutResponse; let n = 0; const total = Math.ceil(job.length / 180);
+  p.tx.writeValueWithoutResponse = async (b) => { if (++n === total) return; return real(b); };   // the last write of the job vanishes
+  p.finishWait = () => 0; d.written.length = 0;
+  const t0 = Date.now(); await p.print(rows, {});
+  const hex = Buffer.from(d.written).toString('hex');
+  check('a lost end of job is sent again and then confirmed', !p.unanswered && !p.unfinished && hex.endsWith(tail) && p.lines.some((l) => /closing commands again/.test(l)) && Date.now() - t0 < 9000); }
+{ const d = fakeDevice({ canWatch: false }); browser([d]); const p = new Printer(); p.rate = Infinity; await p.restore('abc'); await p.reconnect({ timeout: 500 });
+  const rows = Array.from({ length: 30 }, () => new Uint8Array(48).fill(0x55)); d.written.length = 0;
+  const t0 = Date.now(); await p.print(rows, {});
+  check('a job that arrives whole is confirmed without a second ending', !p.unfinished && Buffer.from(d.written).toString('hex') === Buffer.from(buildJob(rows, {})).toString('hex') && Date.now() - t0 < 2000); }
+
 // Browsers that reject with a bare string (seen as "undefined: undefined" in Bluefy) still give a readable reason.
 { const d = fakeDevice({ canWatch: false }); d.gatt.connect = () => Promise.reject('Timed out connecting'); browser([d]); const p = new Printer(); await p.restore('abc');
   const e = await p.reconnect({ timeout: 100 }).catch((x) => x);

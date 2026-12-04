@@ -111,6 +111,11 @@ export class Printer {
     this.unseen = false;     // true for a printer restored after a page reload and not yet connected
     this.answers = 0;        // status replies heard on this connection
     this.unanswered = false; // true when the last print brought no reply at all: nothing reached the printer
+    this.unfinished = false; // true when the end of the last print was never confirmed, even after a retry
+    // Bytes per second while printing. The printer prints about 40 lines (2.3 kB) a second and
+    // buffers the rest, so sending much faster gains nothing, and a phone that can't keep up drops
+    // data without saying so (seen in Bluefy on iOS at about 11 kB a second).
+    this.rate = 4000;
     this.onStatus = () => {};
     this._adopted = new WeakSet();
   }
@@ -283,14 +288,35 @@ export class Printer {
     const job = new Uint8Array(pre.length + main.length);
     job.set(pre); job.set(main, pre.length);
     this.stopping = false;
-    const before = this.answers, hears = this.answers > 0;
-    const done = await this.send(job, onProgress, { bodyStart: pre.length + size(head), tailStart: job.length - size(tail) });
-    // The job opens with a status query. A printer that answered earlier but stays silent now got none of it.
-    for (let t = 0; hears && t < 1500 && this.answers === before; t += 20) await sleep(20);
-    this.unanswered = hears && this.answers === before;
-    if (this.unanswered) this.log('the printer did not answer during the job: the data did not arrive');
+    this.unanswered = this.unfinished = false;
+    const started = Date.now(), before = this.answers, hears = this.answers > 0;
+    const tailStart = job.length - size(tail);
+    const done = await this.send(job, onProgress, { bodyStart: pre.length + size(head), tailStart });
+    if (!hears || this.stopping) return done;   // no replies on this link, or the user stopped: nothing to wait for
+
+    // The job opens and closes with a status query. The printer answers the first at once, and
+    // the last only when it has printed everything before it. So the replies say what arrived.
+    const heard = async (count, deadline) => {
+      while (this.answers < count && Date.now() < deadline && !this.stopping && this.connected) await sleep(50);
+      return this.answers >= count;
+    };
+    if (!(await heard(before + 1, Date.now() + 1500))) {
+      this.unanswered = true;
+      this.log('the printer did not answer during the job: the data did not arrive');
+      return done;
+    }
+    if (await heard(before + 2, Math.max(Date.now() + 5000, started + this.finishWait(rows.length))) || this.stopping) return done;
+    // The end of the job got lost, so the paper was never fed out. Send the closing commands again.
+    this.log('no reply at the end of the job: sending the closing commands again');
+    const mark = this.answers;
+    await this.send(job.slice(tailStart));
+    this.unfinished = !(await heard(mark + 1, Date.now() + 6000));
+    if (this.unfinished) this.log('still no reply: the print may be incomplete');
     return done;
   }
+
+  // Longest a job of this many lines should take to print, in ms. Measured: 501 lines in 12 s.
+  finishWait(lines) { return lines * 34 + 4000; }
 
   // Moves the paper without printing: positive dots feed it out, negative pull it back in.
   async movePaper(dots) { await this.send(paperMove(dots)); }
@@ -323,7 +349,7 @@ export class Printer {
       }
       i += part.length;
       onProgress(i / job.length);
-      await sleep(this.slow ? 30 : max > 100 ? 12 : max > 40 ? 8 : 10);
+      await sleep(this.slow ? 30 : Math.round(max * 1000 / this.rate));
     }
     return !cutShort;
   }

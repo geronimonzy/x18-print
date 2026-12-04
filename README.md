@@ -38,7 +38,7 @@ To host it yourself, serve this folder from any static HTTPS host such as GitHub
 
 Built for and tested on one **X18** (JieLi chip, firmware 3.0.5, 384 dots across 48 mm, 56–57 mm paper). The X18 speaks the same `51 78` protocol as many other "cat printers" (GB01, GB02, GT01, MX05 and similar), so those may work too, but none have been tried.
 
-**What has actually been tested:** connecting, printing text and photos, paper pull-back and feed, and the border calibration, all from Chrome on Windows with a real X18. Printing from Bluefy on iPhone is the reason this exists but **has not been tested yet**. The Stop button and the automatic reconnect have only been run against a simulated printer.
+**What has actually been tested:** connecting, printing text and photos, paper pull-back and feed, and the border calibration, from Chrome on Windows with a real X18. Connecting and printing text and photos also work from Bluefy on an iPhone. The Stop button and the automatic reconnect have only been run against a simulated printer.
 
 ## Getting an even border
 
