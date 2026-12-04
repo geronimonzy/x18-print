@@ -4,13 +4,14 @@ A single web page that prints text and photos on an **X18 pocket thermal printer
 
 It was written as a replacement for the printer's own phone app, and talks to the printer directly from the browser with [Web Bluetooth](https://developer.mozilla.org/docs/Web/API/Web_Bluetooth_API).
 
-![X18 Print showing the image tab, with the test card in the paper preview](docs/screenshot.png)
+![X18 Print on a phone: the image tab with the test card in the paper preview, and the text tab with a shopping list](docs/screenshot.png)
 
 ## What it does
 
 - **Text:** type a note, list or label. Choose sans, serif or mono, bold, alignment and size (shown in millimetres). Long lines wrap to the paper.
 - **Photos:** pick or take a picture, adjust brightness and contrast, and choose how greys are drawn: smooth dots (Floyd–Steinberg), crisp dots (Atkinson) or solid black and white. Turn a picture sideways to print it as a long banner.
 - **Exact preview:** the paper strip on screen shows the same dots the printer will burn.
+- **One screen on a phone:** the preview, the controls and Print all fit without scrolling, including while the keyboard is open.
 - **Even borders:** the page pulls the paper back before each print and feeds a matching amount after, so the blank border is the same on all four sides.
 - **A space for the printer:** the main page only edits the picture. Darkness, the border, paper nudging and connection options live behind the **Printer** button and are saved separately for each printer.
 - **Stop:** ends a print cleanly, part-way through.

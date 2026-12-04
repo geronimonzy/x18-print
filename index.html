@@ -30,6 +30,8 @@
     --warn-ink: #6B4200;
     --warn-bg: #FBF1DD;
     --warn-edge: rgb(184 110 0 / 0.3);
+    --warn-lit: #F2B866;   /* a warning on the dark printer body */
+    --ok-lit: #3FBF8C;
     --bad: #A3261B;
     --ui: ui-rounded, "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -45,34 +47,20 @@
     background: var(--desk);
     color: var(--ink);
     font: 400 16px/1.5 var(--ui);
-    padding: 0 16px calc(104px + env(safe-area-inset-bottom));
     accent-color: var(--ink);
   }
   button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-  .app { max-width: 460px; margin: 0 auto; }
-
-  /* ---------- header ---------- */
-  header {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: calc(20px + env(safe-area-inset-top)) 0 16px;
-  }
+  /* ---------- top ---------- */
   h1 { margin: 0; font-size: 1.5rem; line-height: 1.75rem; font-weight: 600; }
-  .actions { display: flex; gap: 8px; }
-  .conn, .hint, .caption, .msg, .note, .switch small { font-size: 0.875rem; line-height: 1.25rem; }
-  .conn { margin: 4px 0 0; display: flex; align-items: center; gap: 8px; color: var(--soft); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-  .conn[data-state="ok"] { color: var(--ink); }
-  .conn[data-state="ok"] .dot { background: var(--ok); }
-  .conn[data-state="warn"] { color: var(--warn-ink); }
-  .conn[data-state="warn"] .dot { background: var(--warn); }
-  .conn[data-state="busy"] .dot { background: var(--stripe); animation: pulse 1s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: 0.25; } }
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--hair); }
+  .actions { display: flex; gap: 8px; padding-bottom: 8px; }
+  .hint, .slot, .msg, .note, .switch small, .empty, .slider { font-size: 0.875rem; line-height: 1.25rem; }
 
   .btn {
-    min-height: 44px; padding: 0 16px; border-radius: 10px;
+    min-height: 40px; padding: 0 12px; border-radius: 10px;
     border: 1px solid var(--hair); background: var(--raised); font-weight: 500;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
     transition: background-color var(--quick) var(--ease), transform var(--quick) var(--ease);
@@ -80,26 +68,25 @@
   .btn:active:not(:disabled) { transform: scale(0.98); }
   .btn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
   .btn.primary {
-    width: 100%; min-height: 52px; font-size: 1.125rem; font-weight: 600;
+    width: 100%; min-height: 48px; font-size: 1.125rem; font-weight: 600;
     background: var(--ink); border-color: var(--ink); color: var(--lift); box-shadow: none;
   }
   .btn.primary.stop { background: var(--raised); border-color: var(--hair); color: var(--ink); }
 
   .note {
-    margin: 0 0 16px; padding: 12px 16px; border-radius: 10px;
+    margin: 8px 0 0; padding: 8px 12px; border-radius: 10px;
     border: 1px solid var(--warn-edge); color: var(--warn-ink); background: var(--warn-bg);
   }
 
-  /* ---------- controls ---------- */
-  form { display: grid; gap: 16px; }
-  .stack { display: grid; gap: 16px; }
+  /* ---------- picture controls ---------- */
+  .stack { display: grid; gap: 12px; }
   .pair { display: grid; gap: 8px; }
 
-  .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--hair); }
+  .tabs { display: flex; gap: 20px; }
   .tabs label, .seg label { position: relative; display: block; }
   .tabs input, .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .tabs span {
-    display: block; padding: 8px 0 12px; font-size: 1.125rem; line-height: 1.5rem; font-weight: 500; color: var(--soft);
+    display: block; padding: 8px 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 500; color: var(--soft);
     border-bottom: 4px solid transparent; margin-bottom: -1px;
     transition: color var(--quick) var(--ease), border-color var(--quick) var(--ease);
   }
@@ -107,8 +94,8 @@
   .tabs input:focus-visible + span, .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 
   textarea {
-    display: block; width: 100%; min-height: 120px; resize: vertical;
-    padding: 12px 16px; border-radius: 10px; border: 1px solid var(--hair); background: var(--raised);
+    display: block; width: 100%; height: 88px; resize: none;
+    padding: 8px 12px; border-radius: 10px; border: 1px solid var(--hair); background: var(--raised);
     transition: border-color var(--quick) var(--ease);
   }
   textarea::placeholder { color: var(--muted); }
@@ -117,29 +104,30 @@
   /* Segments: a recessed track, the chosen one raised. A lone segment is an on/off toggle. */
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--groove); }
   .seg span {
-    display: grid; place-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px;
+    display: grid; place-items: center; min-height: 36px; padding: 0 12px; border-radius: 8px;
     font-weight: 500; color: var(--soft); white-space: nowrap;
     transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
   }
   .seg input:checked + span { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
   .seg svg { width: 18px; height: 18px; }
-  .row { display: flex; gap: 12px; align-items: stretch; }
-  .row > .seg, .row > .btn { flex: 1; }
-  .row > .seg.solo { flex: none; }
-  .seg.solo span { padding: 0 16px; }
+  .row { display: flex; gap: 12px; align-items: center; }
+  .row > * { flex: 1; min-width: 0; }
+  .row > .seg.solo, .row > .seg.snug { flex: none; }
+  .seg.snug span { padding: 0 14px; }
 
-  .slider { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; align-items: baseline; }
+  .slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
   .slider > span, .label { font-weight: 500; }
   .slider output { color: var(--soft); font-variant-numeric: tabular-nums; }
-  .slider input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; }
+  .slider input { grid-column: 1 / -1; width: 100%; height: 28px; margin: 0; }
+  .sheet .slider { font-size: 1rem; line-height: 1.5rem; row-gap: 4px; }
+  .sheet .slider input { height: 32px; }
 
   .label { display: block; margin: 0 0 8px; padding: 0; }
-  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
   .hint { margin: 0; color: var(--soft); }
   .label ~ .hint { margin-top: 8px; }
 
   .pick {
-    display: grid; place-items: center; min-height: 48px; border-radius: 10px;
+    display: grid; place-items: center; min-height: 44px; border-radius: 10px;
     border: 1px dashed var(--dash); font-weight: 500; position: relative; cursor: pointer;
     transition: background-color var(--quick) var(--ease);
   }
@@ -169,16 +157,29 @@
     .tabs span:hover, .seg span:hover { color: var(--ink); }
   }
 
-  /* ---------- the paper ---------- */
-  /* On a phone the preview stays in view while the controls scroll under it. */
-  .stage { position: sticky; top: 0; z-index: 1; background: var(--desk); padding: 8px 0; margin: -8px 0; }
-  .well { background: var(--well); border-radius: 20px; overflow: hidden; }
-  .slot { height: 16px; background: var(--well-deep); border-bottom: 1px solid rgb(255 255 255 / 0.1); }
-  .feedpath { max-height: 36vh; max-height: 36svh; overflow-y: auto; padding: 0 16px 16px; }
+  /* ---------- the printer and its paper ---------- */
+  .well { background: var(--well); border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; }
+  /* The strip the paper comes out of doubles as the printer's display: its state, and the print's size. */
+  .slot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+    min-height: 32px; padding: 0 16px; background: var(--well-deep); color: var(--on-well);
+    border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  }
+  .conn, .caption { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conn { display: flex; align-items: center; gap: 8px; }
+  .caption { flex: none; font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .conn[data-state="ok"] .dot { background: var(--ok-lit); }
+  .conn[data-state="warn"] { color: var(--warn-lit); }
+  .conn[data-state="warn"] .dot { background: var(--warn-lit); }
+  .conn[data-state="busy"] .dot { background: var(--stripe); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.25; } }
+
+  .feedpath { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; justify-items: center; align-content: start; }
   .paper {
-    position: relative; width: min(100%, 448px); margin: 0 auto; min-height: 56px;
+    position: relative; width: min(100%, 448px); min-height: 24px;
     padding: 8.036% 0; background: var(--paper);   /* same blank border top and bottom as at the sides */
-    filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.4));
+    filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.4));
   }
   .paper::before { /* shade where the strip leaves the printer */
     content: ""; position: absolute; inset: 0 0 auto; height: 12px;
@@ -190,7 +191,7 @@
   }
   /* 47 mm of print centred on 56 mm paper: the canvas is 376 of 448 dots wide */
   .paper canvas { display: block; width: 83.93%; height: auto; margin: 0 auto; image-rendering: pixelated; }
-  .caption { margin: 0; padding: 12px 16px 16px; text-align: center; color: var(--on-well); }
+  .empty { margin: 0; padding: 24px 0; color: var(--on-well); text-align: center; align-self: center; }
 
   /* ---------- the printer's own sheet ---------- */
   .sheet {
@@ -209,6 +210,8 @@
   }
   h2 { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 500; }
   .group { display: grid; gap: 16px; padding: 20px 0; border-top: 1px solid var(--hair); }
+  .sheet .row { align-items: stretch; }
+  .sheet .btn { min-height: 44px; }
   summary { font-weight: 500; cursor: pointer; padding: 12px 0; margin: -12px 0; }
   details[open] > summary { margin-bottom: 4px; }
   pre {
@@ -218,103 +221,126 @@
   }
 
   /* ---------- print bar ---------- */
-  .bar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
-    background: var(--desk); border-top: 1px solid var(--hair);
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  .bar > div { position: relative; margin: 0 auto; }
+  /* Messages float above the button, so nothing moves when one appears. Tap to dismiss. */
+  .msg {
+    position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); margin: 0; padding: 8px 12px; cursor: pointer;
+    border-radius: 10px; border: 1px solid var(--hair); background: var(--lift); color: var(--ink);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
   }
-  .bar > div { max-width: 460px; margin: 0 auto; display: grid; gap: 8px; }
-  .msg { margin: 0; color: var(--soft); }
   .msg.bad { color: var(--bad); font-weight: 500; }
-  .progress { height: 4px; border-radius: 2px; background: var(--groove); overflow: hidden; }
+  .progress { position: absolute; left: 0; right: 0; bottom: calc(100% + 2px); height: 4px; border-radius: 2px; background: var(--groove); overflow: hidden; }
   .progress i { display: block; height: 100%; background: var(--stripe); transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
 
+  /* ---------- phone: everything on one screen, nothing scrolls ---------- */
+  @media (max-width: 899px) {
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    body { display: flex; flex-direction: column; height: var(--vvh, 100dvh); }
+    .app { flex: 1; min-height: 0; width: 100%; max-width: 492px; margin: 0 auto; padding: env(safe-area-inset-top) 16px 0; display: flex; flex-direction: column; }
+    .app > header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* the title is in the browser's own bar */
+    form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+    .stage { flex: 1; min-height: 0; }
+    .well { height: 100%; }
+    /* The paper is drawn as large as fits. Only a very long strip scrolls, inside the printer. */
+    .feedpath { container-type: size; }
+    .paper { width: max(40cqw, min(100cqw, (100cqh - 12px) * var(--ratio, 1))); }
+    .bar { width: 100%; max-width: 492px; margin: 0 auto; padding: 12px 16px calc(8px + env(safe-area-inset-bottom)); }
+    /* While typing, the keyboard takes half the screen: keep only the preview, the text and Print. */
+    body:has(textarea:focus) .top, body:has(textarea:focus) .note, body:has(textarea:focus) #panel-text > :not(textarea) { display: none; }
+    body:has(textarea:focus) .app { padding-top: calc(8px + env(safe-area-inset-top)); }
+  }
+
+  /* ---------- wide screens: controls on the left, the printer on the right ---------- */
   @media (min-width: 900px) {
-    .app, .bar > div { max-width: 944px; }
-    form { grid-template-columns: 400px 1fr; grid-template-rows: auto auto 1fr; column-gap: 48px; }
-    .tabs { grid-column: 1; grid-row: 1; }
+    body { padding: 0 16px calc(104px + env(safe-area-inset-bottom)); }
+    .app { max-width: 944px; margin: 0 auto; }
+    .app > header { padding: 20px 0 4px; }
+    form { display: grid; grid-template-columns: 400px 1fr; grid-template-rows: auto auto 1fr; gap: 16px 48px; align-items: start; }
+    .top { grid-column: 1 / -1; grid-row: 1; }
     .panels { grid-column: 1; grid-row: 2; }
-    .sheet { inset: 0; margin: auto; height: fit-content; max-width: 460px; max-height: 80vh; border-radius: 20px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
-    .stage { grid-column: 2; grid-row: 1 / -1; align-self: start; top: 16px; padding: 0; margin: 0; }
+    .stage { grid-column: 2; grid-row: 2 / -1; position: sticky; top: 16px; }
     .feedpath { max-height: 68vh; }
-    .bar > div { grid-template-columns: 1fr 400px; align-items: center; }
-    .bar .progress { grid-column: 1 / -1; }
-    .bar .btn { grid-column: 2; }
-    .bar .msg { grid-column: 1; grid-row: 2; }
+    .sheet { inset: 0; margin: auto; height: fit-content; max-width: 460px; max-height: 80vh; border-radius: 20px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+    .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; background: var(--desk); border-top: 1px solid var(--hair); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+    .bar > div { max-width: 944px; display: flex; justify-content: flex-end; }
+    .bar .btn { width: 400px; }
+    .msg, .progress { left: auto; width: 400px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before { transition: none !important; }
-    .sheet[open] { animation: none; }
-    .conn[data-state="busy"] .dot { animation: none; }
+    .conn[data-state="busy"] .dot, .sheet[open] { animation: none; }
   }
 </style>
 </head>
 <body>
 <div class="app">
-  <header>
-    <div>
-      <h1>X18 Print</h1>
-      <p class="conn" id="conn" data-state="off" role="status"><i class="dot"></i><span id="connText">Not connected</span></p>
-    </div>
-    <div class="actions">
-      <button class="btn" id="openSheet" type="button" aria-haspopup="dialog">Printer</button>
-      <button class="btn" id="connect" type="button">Connect</button>
-    </div>
-  </header>
-
-  <p class="note" id="nobt" hidden>This browser can't use Bluetooth, so it can't print. Open this page in Bluefy on iPhone, or in Chrome or Edge on a computer or Android phone. The preview still works here.</p>
+  <header><h1>X18 Print</h1></header>
 
   <form id="form" onsubmit="return false">
-    <div class="tabs" role="radiogroup" aria-label="What to print">
-      <label><input type="radio" name="tab" value="text"><span>Text</span></label>
-      <label><input type="radio" name="tab" value="image"><span>Image</span></label>
+    <div class="top">
+      <div class="tabs" role="radiogroup" aria-label="What to print">
+        <label><input type="radio" name="tab" value="text"><span>Text</span></label>
+        <label><input type="radio" name="tab" value="image"><span>Image</span></label>
+      </div>
+      <div class="actions">
+        <button class="btn" id="openSheet" type="button" aria-haspopup="dialog">Printer</button>
+        <button class="btn" id="connect" type="button">Connect</button>
+      </div>
     </div>
 
+    <p class="note" id="nobt" hidden>No Bluetooth in this browser, so it can't print. Use Bluefy on iPhone, or Chrome or Edge elsewhere. The preview still works.</p>
+
     <div class="stage">
-      <section class="well" aria-label="Preview of the print">
-        <div class="slot"></div>
-        <div class="feedpath"><div class="paper"><canvas id="preview" width="376" height="1"></canvas></div></div>
-        <p class="caption" id="caption"></p>
+      <section class="well" aria-label="The printer and a preview of the print">
+        <div class="slot">
+          <p class="conn" id="conn" data-state="off" role="status"><i class="dot"></i><span id="connText">Not connected</span></p>
+          <p class="caption" id="caption"></p>
+        </div>
+        <div class="feedpath">
+          <div class="paper" id="paper"><canvas id="preview" width="376" height="1"></canvas></div>
+          <p class="empty" id="empty"></p>
+        </div>
       </section>
     </div>
 
     <div class="panels">
       <div class="stack" id="panel-text">
         <textarea name="text" aria-label="Text to print" placeholder="Shopping list, note, label…" autocapitalize="sentences"></textarea>
-        <div class="seg" role="radiogroup" aria-label="Font">
-          <label><input type="radio" name="font" value="sans"><span style="font-family: system-ui, sans-serif">Sans</span></label>
-          <label><input type="radio" name="font" value="serif"><span style="font-family: Georgia, 'Times New Roman', serif">Serif</span></label>
-          <label><input type="radio" name="font" value="mono"><span style="font-family: Menlo, Consolas, 'Courier New', monospace">Mono</span></label>
+        <div class="row">
+          <div class="seg" role="radiogroup" aria-label="Font">
+            <label><input type="radio" name="font" value="sans"><span style="font-family: system-ui, sans-serif">Sans</span></label>
+            <label><input type="radio" name="font" value="serif"><span style="font-family: Georgia, 'Times New Roman', serif">Serif</span></label>
+            <label><input type="radio" name="font" value="mono"><span style="font-family: Menlo, Consolas, 'Courier New', monospace">Mono</span></label>
+          </div>
+          <div class="seg solo"><label><input type="checkbox" name="bold"><span style="font-weight: 600">Bold</span></label></div>
         </div>
         <div class="row">
-          <div class="seg" role="radiogroup" aria-label="Alignment">
+          <div class="seg snug" role="radiogroup" aria-label="Alignment">
             <label><input type="radio" name="align" value="left" aria-label="Left"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M2.5 7.25h8M2.5 10.75h11M2.5 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
             <label><input type="radio" name="align" value="center" aria-label="Centre"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M5 7.25h8M3.5 10.75h11M6 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
             <label><input type="radio" name="align" value="right" aria-label="Right"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M7.5 7.25h8M4.5 10.75h11M9.5 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
           </div>
-          <div class="seg solo"><label><input type="checkbox" name="bold"><span style="font-weight: 600">Bold</span></label></div>
+          <label class="slider"><span>Size</span><output data-for="size"></output>
+            <input type="range" name="size" min="16" max="160" step="4"></label>
         </div>
-        <label class="slider"><span>Size</span><output data-for="size"></output>
-          <input type="range" name="size" min="16" max="160" step="4"></label>
       </div>
 
       <div class="stack" id="panel-image">
-        <label class="pick"><span id="pickLabel">Choose or take a photo</span><input type="file" id="file" accept="image/*"></label>
-        <div class="pair">
+        <div class="row">
+          <label class="pick"><span id="pickLabel">Choose or take a photo</span><input type="file" id="file" accept="image/*"></label>
+          <div class="seg solo" title="Turn the picture sideways, for long banners"><label><input type="checkbox" name="rotate"><span>Sideways</span></label></div>
+        </div>
+        <div class="seg" role="radiogroup" aria-label="Shading">
+          <label title="Floyd–Steinberg dithering"><input type="radio" name="dither" value="fs"><span>Smooth</span></label>
+          <label title="Atkinson dithering"><input type="radio" name="dither" value="atkinson"><span>Crisp</span></label>
+          <label title="Plain threshold, no dithering"><input type="radio" name="dither" value="threshold"><span>Solid</span></label>
+        </div>
+        <div class="row">
           <label class="slider"><span>Brightness</span><output data-for="brightness"></output>
             <input type="range" name="brightness" min="-100" max="100" step="5"></label>
           <label class="slider"><span>Contrast</span><output data-for="contrast"></output>
             <input type="range" name="contrast" min="-100" max="100" step="5"></label>
         </div>
-        <fieldset>
-          <legend class="label">Shading</legend>
-          <div class="seg">
-            <label title="Floyd–Steinberg dithering"><input type="radio" name="dither" value="fs"><span>Smooth</span></label>
-            <label title="Atkinson dithering"><input type="radio" name="dither" value="atkinson"><span>Crisp</span></label>
-            <label title="Plain threshold, no dithering"><input type="radio" name="dither" value="threshold"><span>Solid</span></label>
-          </div>
-        </fieldset>
-        <label class="switch"><span>Turn sideways<small>For long banners</small></span><input type="checkbox" name="rotate"></label>
       </div>
     </div>
 
@@ -376,15 +402,15 @@
 <footer class="bar">
   <div>
     <div class="progress" id="progress" hidden><i></i></div>
-    <button class="btn primary" id="print" type="button" disabled>Print</button>
     <p class="msg" id="msg" role="status" hidden></p>
+    <button class="btn primary" id="print" type="button" disabled>Print</button>
   </div>
 </footer>
 
 <script type="module">
 import { WIDTH, packRows, Printer, errorText } from './printer.js';
 
-const VERSION = '2026-12-04 n';
+const VERSION = '2026-12-04 o';
 const MAX_ROWS = 6000;                 // 750 mm; keeps runaway banners in check
 const DOTS_PER_MM = 8;
 // The head prints 384 dots (48 mm), but on the X18 this was tuned on the paper sits 0.5 mm
@@ -653,12 +679,16 @@ function render() {
     const out = new Uint32Array(im.data.buffer);
     for (let i = 0; i < out.length; i++) if (current.bits[i]) out[i] = INK;
     pctx.putImageData(im, 0, 0);
-    const mm = Math.round(current.height / DOTS_PER_MM);
-    $('caption').textContent = `Prints at ${AREA / DOTS_PER_MM} mm wide, ${mm} mm long`;
+    $('caption').textContent = `${AREA / DOTS_PER_MM} × ${Math.round(current.height / DOTS_PER_MM)} mm`;
+    // The paper is 448 dots wide: the picture plus 36 blank dots on every side.
+    $('paper').style.setProperty('--ratio', (448 / (current.height + 72)).toFixed(4));
   } else {
     preview.width = AREA; preview.height = 1;
-    $('caption').textContent = state.tab === 'text' ? 'Type something and it appears here' : 'Choose a photo and it appears here';
+    $('caption').textContent = '';
+    $('empty').textContent = state.tab === 'text' ? 'Type something and it appears here' : 'Choose a photo and it appears here';
   }
+  $('paper').hidden = !current;
+  $('empty').hidden = !!current;
   refreshPrint();
 }
 
@@ -709,9 +739,25 @@ const remember = () => {
   if (!k || k.id !== printer.device.id || k.name !== (printer.device.name || '')) switchPrinter(printer.device);
 };
 
+// A message floats above Print. Plain ones clear themselves; problems stay until tapped or replaced.
+let sayTimer = 0;
 function say(text, bad = false) {
   const el = $('msg');
+  clearTimeout(sayTimer);
   el.textContent = text; el.hidden = !text; el.classList.toggle('bad', bad);
+  if (text && !bad) sayTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+$('msg').addEventListener('click', () => say(''));
+
+// Phones: the page is exactly as tall as the visible screen, so it shrinks when the keyboard opens.
+if (window.visualViewport) {
+  const fit = () => {
+    document.documentElement.style.setProperty('--vvh', `${visualViewport.height}px`);
+    if (matchMedia('(max-width: 899px)').matches) scrollTo(0, 0);   // undo the browser's own pan towards the text box
+  };
+  visualViewport.addEventListener('resize', fit);
+  visualViewport.addEventListener('scroll', fit);
+  fit();
 }
 function setConn(stateName, text) {
   $('conn').dataset.state = stateName;
@@ -835,7 +881,7 @@ $('print').addEventListener('click', async () => {
     const t0 = performance.now();
     const done = await printer.print(rows, { energy: state.energy, feed: state.after, pullBack: state.before }, (p) => {
       bar.firstElementChild.style.transform = `scaleX(${p.toFixed(4)})`;
-      if (p >= 1) say('Waiting for the printer to finish');
+      if (p >= 1) { say('Waiting for the printer to finish'); clearTimeout(sayTimer); }
     });
     log(`${done ? 'sent' : 'stopped'} after ${((performance.now() - t0) / 1000).toFixed(1)} s, chunk ${printer.chunk}`);
     if (printer.unanswered) say('Nothing reached the printer. Open Printer, switch on "Send slowly" and try again.', true);

@@ -45,7 +45,10 @@ The look was set with an audit against the unslop skill's checklist. Keep to it 
 - **Spacing:** multiples of 4px. Groups are separated by a hairline and 20px; items inside a group by 8 to 16.
 - **Controls:** secondary buttons are a raised surface with a hairline. A choice is a segmented track with the chosen item raised; a lone segment is an on/off toggle; a setting that is on or off is a switch.
 - **Motion:** one curve (`--ease`) at 150 ms on colour, background and transform. Nothing loops except the connecting dot.
-- **Phone layout:** the preview comes first and sticks to the top while the controls scroll under it; on wide screens it sits in a second column.
+- **Phone layout (under 900px): one screen, nothing scrolls.** The page is a column exactly as tall as the visible screen (`--vvh`, kept in step with `visualViewport`, so it shrinks when the keyboard opens). The preview takes whatever height is left and the paper is drawn as large as fits (`--ratio` plus container units); only a very long strip scrolls, inside the printer. Controls are packed into three compact rows per tab. While the text box has focus, everything but the preview, the text box and Print is hidden. The user asked for this after finding the scrolling version "a nightmare" on an iPhone; don't add anything to the phone layout that brings page scrolling back.
+- **The printer's strip** above the paper shows the connection state on the left and the print's size on the right. There is no separate header or caption on phones.
+- **Messages** float above Print as a tappable note and never move the layout. Plain ones clear after 4 s; problems stay.
+- **Wide screens:** controls on the left, the printer in a sticky second column, Print in a fixed bar.
 - Changes to the picture are drawn on the next animation frame. Print draws any pending change first, so it never sends a stale picture.
 
 ## Calibration (measured on a real X18)
