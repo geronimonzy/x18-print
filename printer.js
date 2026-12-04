@@ -109,6 +109,8 @@ export class Printer {
     this.slow = false;       // smaller, slower writes for links that drop data
     this.stopping = false;
     this.unseen = false;     // true for a printer restored after a page reload and not yet connected
+    this.answers = 0;        // status replies heard on this connection
+    this.unanswered = false; // true when the last print brought no reply at all: nothing reached the printer
     this.onStatus = () => {};
     this._adopted = new WeakSet();
   }
@@ -187,6 +189,7 @@ export class Printer {
     }
     await withTimeout(this._open(device), timeout, () => device.gatt.disconnect());
     this.unseen = false;
+    await this._measure();
   }
 
   // Each step is named, so a failure in the log says where it happened.
@@ -210,6 +213,7 @@ export class Printer {
     try { await rx.startNotifications(); }
     catch (e) { this.log(`no replies from the printer (${errorText(e)}); printing can still work`); }
     this.paused = false;
+    this.answers = 0;
     this.log(`connected, ${this.tx.writeValueWithoutResponse ? 'write without response' : 'writeValue only'}`);
     this.onStatus('connected');
     await step('the first write', this._write(cmd(0xa3, [0x00])));
@@ -217,8 +221,43 @@ export class Printer {
 
   disconnect() { if (this.connected) this.device.gatt.disconnect(); }
 
+  // How many of n status queries, sent as ONE write, are answered within `wait` ms.
+  async _answered(n, wait = 700) {
+    const one = cmd(0xa3, [0x00]);
+    const all = new Uint8Array(one.length * n);
+    for (let i = 0; i < n; i++) all.set(one, i * one.length);
+    const before = this.answers;
+    await this._write(all);
+    for (let t = 0; t < wait && this.answers - before < n; t += 20) await sleep(20);
+    return this.answers - before;
+  }
+
+  // Finds the largest write the link really delivers. Some browsers silently drop a write that
+  // is longer than the link allows: no error, and nothing prints (seen in Bluefy on iOS).
+  // A status query is 9 bytes and always answered, so one write holding n of them should bring
+  // n replies. The largest size that arrives whole becomes the chunk size.
+  async _measure() {
+    try {
+      for (let t = 0; t < 1500 && !this.answers; t += 20) await sleep(20);   // the reply to the first query
+      if (!this.answers) { this.log('no replies from the printer, so the write size was not measured'); return; }
+      const sizes = [180, 99, 54, 18];
+      this.chunk = 9;
+      for (const bytes of sizes) {
+        const n = bytes / 9, got = await this._answered(n);
+        this.log(`one write of ${bytes} bytes: ${got} of ${n} answered`);
+        if (got >= n) { this.chunk = bytes; break; }
+        await sleep(300);          // let stragglers arrive so they don't count for the next size
+      }
+      if (this.chunk < sizes[0]) await this._answered(1);   // leave the printer on a clean packet boundary
+      this.log(`sending ${this.chunk} bytes at a time`);
+    } catch (e) {
+      this.log(`couldn't measure the write size (${errorText(e)})`);
+    }
+  }
+
   _onNotify(d) {
     this.log(`← ${hex(d)}`);
+    for (let i = 0; i + 2 < d.length; i++) if (d[i] === 0x51 && d[i + 1] === 0x78 && d[i + 2] === 0xa3) this.answers++;
     if (d[0] === 0x51 && d[1] === 0x78 && d[2] === 0xae) { this.paused = d[6] === 0x10; return; }
     if (d[0] === 0x51 && d[1] === 0x78 && d[2] === 0xa3) {
       const s = d[6];
@@ -228,8 +267,11 @@ export class Printer {
   }
 
   async _write(bytes) {
+    // Hand over a buffer that holds exactly these bytes. A slice of a bigger buffer could be
+    // sent whole by a Bluetooth layer that ignores the slice's offset and length.
+    const own = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
     const w = this.tx.writeValueWithoutResponse ? (b) => this.tx.writeValueWithoutResponse(b) : (b) => this.tx.writeValue(b);
-    await w(bytes);
+    await w(own);
   }
 
   // Prints rows (from packRows). Resolves to false if stop() cut it short.
@@ -241,7 +283,13 @@ export class Printer {
     const job = new Uint8Array(pre.length + main.length);
     job.set(pre); job.set(main, pre.length);
     this.stopping = false;
-    return this.send(job, onProgress, { bodyStart: pre.length + size(head), tailStart: job.length - size(tail) });
+    const before = this.answers, hears = this.answers > 0;
+    const done = await this.send(job, onProgress, { bodyStart: pre.length + size(head), tailStart: job.length - size(tail) });
+    // The job opens with a status query. A printer that answered earlier but stays silent now got none of it.
+    for (let t = 0; hears && t < 1500 && this.answers === before; t += 20) await sleep(20);
+    this.unanswered = hears && this.answers === before;
+    if (this.unanswered) this.log('the printer did not answer during the job: the data did not arrive');
+    return done;
   }
 
   // Moves the paper without printing: positive dots feed it out, negative pull it back in.
@@ -275,7 +323,7 @@ export class Printer {
       }
       i += part.length;
       onProgress(i / job.length);
-      await sleep(this.slow ? 30 : max > 100 ? 12 : 6);
+      await sleep(this.slow ? 30 : max > 100 ? 12 : max > 40 ? 8 : 10);
     }
     return !cutShort;
   }

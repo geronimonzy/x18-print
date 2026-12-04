@@ -1,12 +1,13 @@
 // Simulated browser: checks restoring a remembered printer after a reload, waiting to hear it
 // before connecting, and giving up cleanly when it isn't there.
-import { Printer, errorText } from '../printer.js';
+import { Printer, buildJob, errorText } from '../printer.js';
 let failed = false;
 const check = (label, ok) => { console.log(`${label}: ${ok}`); if (!ok) failed = true; };
 
-function fakeDevice({ id = 'abc', advertises = true, connects = true, canWatch = true } = {}) {
+// maxWrite: writes longer than this vanish without an error, as on a link with a small packet size.
+function fakeDevice({ id = 'abc', advertises = true, connects = true, canWatch = true, maxWrite = Infinity, answers = true } = {}) {
   const listeners = {}; const d = {
-    id, name: 'X18-FAKE', calls: [], written: [],
+    id, name: 'X18-FAKE', calls: [], written: [], writes: [], sliced: false,
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     fire: (type) => (listeners[type] || []).forEach((fn) => fn({})),
     listenerCount: (type) => (listeners[type] || []).length,
@@ -18,8 +19,23 @@ function fakeDevice({ id = 'abc', advertises = true, connects = true, canWatch =
     },
   };
   if (canWatch) d.watchAdvertisements = async () => { d.calls.push('watch'); if (advertises) setTimeout(() => d.fire('advertisementreceived'), 5); };
-  const tx = { writeValueWithoutResponse: async (b) => { d.written.push(...b); } };
-  const rx = { startNotifications: async () => {}, addEventListener() {}, removeEventListener() {} };
+  let heard = null; const stream = [];
+  const reply = new DataView(Uint8Array.from([0x51, 0x78, 0xa3, 0x01, 0x03, 0x00, 0x00, 0x0a, 0x28, 0x5a, 0xff]).buffer);
+  const tx = { writeValueWithoutResponse: async (b) => {
+    d.writes.push(b.length);
+    if (b.byteLength !== b.buffer.byteLength) d.sliced = true;        // a slice of a bigger buffer was handed over
+    if (b.length > maxWrite) return;
+    d.written.push(...b);
+    if (!answers) return;
+    // Like the printer, read the bytes as one stream: a status query split across two writes still counts.
+    stream.push(...b);
+    for (let i = 0; i + 9 <= stream.length;) {
+      if (stream[i] === 0x51 && stream[i + 1] === 0x78 && stream[i + 2] === 0xa3) { setTimeout(() => heard?.({ target: { value: reply } }), 0); i += 9; stream.splice(0, i); i = 0; }
+      else i++;
+    }
+    if (stream.length > 8) stream.splice(0, stream.length - 8);
+  } };
+  const rx = { startNotifications: async () => {}, addEventListener(_, f) { heard = f; }, removeEventListener() {} };
   const server = { getPrimaryService: async () => ({ getCharacteristic: async (u) => (String(u).includes('ae01') ? tx : rx) }) };
   return d;
 }
@@ -32,7 +48,8 @@ const browser = (devices, withGetDevices = true) => {
   check('restore finds the remembered printer by id', (await p.restore('abc')) === true && p.device === d && p.unseen === true);
   await p.reconnect({ timeout: 200, watchFor: 200 });
   check('a restored printer is listened for first, then connected', d.calls.join() === 'watch,connect' && p.connected && p.unseen === false);
-  check('connecting asks the printer for its status', Buffer.from(d.written).toString('hex') === '5178a30001000000ff' && states.join() === 'connected');
+  check('connecting asks the printer for its status', Buffer.from(d.written).toString('hex').startsWith('5178a30001000000ff') && states[0] === 'connected' && states.includes('ready'));
+  check('a link that carries big writes keeps the 180-byte chunk', p.chunk === 180 && d.writes.join() === '9,180');
   d.calls.length = 0; d.gatt.connected = false; await p.reconnect({ timeout: 200, watchFor: 200 });
   check('later reconnects skip the listening step', d.calls.join() === 'connect');
   await p.forget();
@@ -51,6 +68,28 @@ const browser = (devices, withGetDevices = true) => {
 { const d = fakeDevice({ connects: false, canWatch: false }); browser([d]); const p = new Printer(); await p.restore('abc');
   const e = await p.reconnect({ timeout: 40 }).catch((x) => x);
   check('gives up and cancels when the connection hangs', /did not answer/.test(e.message) && d.calls.join() === 'connect,disconnect'); }
+
+// Links that silently drop long writes: the chunk size is measured, and a print then arrives whole.
+for (const [maxWrite, want] of [[20, 18], [60, 54], [182, 180], [9, 9]]) {
+  const d = fakeDevice({ canWatch: false, maxWrite }); browser([d]); const p = new Printer(); await p.restore('abc');
+  await p.reconnect({ timeout: 500 });
+  const rows = Array.from({ length: 30 }, () => new Uint8Array(48).fill(0x55));
+  d.written.length = 0; d.writes.length = 0;
+  const done = await p.print(rows, { pullBack: 28 });
+  const expect = '5178bd0001000838ff5178a00002001c00abff' + Buffer.from(buildJob(rows, {})).toString('hex');
+  check(`a link that drops writes over ${maxWrite} bytes sends ${want} at a time and the job arrives whole`,
+    p.chunk === want && done && !p.unanswered && Math.max(...d.writes) <= maxWrite && !d.sliced && Buffer.from(d.written).toString('hex') === expect);
+}
+{ const d = fakeDevice({ canWatch: false }); browser([d]); const p = new Printer(); await p.restore('abc'); await p.reconnect({ timeout: 500 });
+  p.chunk = 180; d.writes.length = 0;                                   // pretend the link shrank after measuring
+  const realWrite = p.tx.writeValueWithoutResponse; p.tx.writeValueWithoutResponse = async () => {};
+  await p.print([new Uint8Array(48)], {});
+  check('a print that brings no reply is flagged as not delivered', p.unanswered === true);
+  p.tx.writeValueWithoutResponse = realWrite; }
+{ const d = fakeDevice({ canWatch: false, answers: false }); browser([d]); const p = new Printer(); p.log = (l) => (p.lines ||= []).push(l); await p.restore('abc');
+  const t0 = Date.now(); await p.reconnect({ timeout: 500 });
+  await p.print([new Uint8Array(48)], {});
+  check('a printer that never replies keeps the default chunk and is not flagged', p.chunk === 180 && p.unanswered === false && Date.now() - t0 < 4000); }
 
 // Browsers that reject with a bare string (seen as "undefined: undefined" in Bluefy) still give a readable reason.
 { const d = fakeDevice({ canWatch: false }); d.gatt.connect = () => Promise.reject('Timed out connecting'); browser([d]); const p = new Printer(); await p.restore('abc');

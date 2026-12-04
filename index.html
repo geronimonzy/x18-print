@@ -384,7 +384,7 @@
 <script type="module">
 import { WIDTH, packRows, Printer, errorText } from './printer.js';
 
-const VERSION = '2026-12-04 l';
+const VERSION = '2026-12-04 m';
 const MAX_ROWS = 6000;                 // 750 mm; keeps runaway banners in check
 const DOTS_PER_MM = 8;
 // The head prints 384 dots (48 mm), but on the X18 this was tuned on the paper sits 0.5 mm
@@ -837,7 +837,8 @@ $('print').addEventListener('click', async () => {
       bar.firstElementChild.style.transform = `scaleX(${p.toFixed(4)})`;
     });
     log(`${done ? 'sent' : 'stopped'} after ${((performance.now() - t0) / 1000).toFixed(1)} s, chunk ${printer.chunk}`);
-    say(done ? 'Printed' : 'Stopped');
+    if (printer.unanswered) say('Nothing reached the printer. Open Printer, switch on "Send slowly" and try again.', true);
+    else say(done ? 'Printed' : 'Stopped');
   } catch (e) {
     log(`print failed: ${errorText(e)}`);
     say(`Printing stopped: ${errorText(e)}.`, true);
