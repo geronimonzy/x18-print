@@ -1,6 +1,6 @@
 // Simulated browser: checks restoring a remembered printer after a reload, waiting to hear it
 // before connecting, and giving up cleanly when it isn't there.
-import { Printer } from '../printer.js';
+import { Printer, errorText } from '../printer.js';
 let failed = false;
 const check = (label, ok) => { console.log(`${label}: ${ok}`); if (!ok) failed = true; };
 
@@ -19,8 +19,8 @@ function fakeDevice({ id = 'abc', advertises = true, connects = true, canWatch =
   };
   if (canWatch) d.watchAdvertisements = async () => { d.calls.push('watch'); if (advertises) setTimeout(() => d.fire('advertisementreceived'), 5); };
   const tx = { writeValueWithoutResponse: async (b) => { d.written.push(...b); } };
-  const rx = { startNotifications: async () => {} };
-  const server = { getPrimaryService: async () => ({ getCharacteristic: async (u) => (u === 0xae01 ? tx : rx) }) };
+  const rx = { startNotifications: async () => {}, addEventListener() {}, removeEventListener() {} };
+  const server = { getPrimaryService: async () => ({ getCharacteristic: async (u) => (String(u).includes('ae01') ? tx : rx) }) };
   return d;
 }
 const browser = (devices, withGetDevices = true) => {
@@ -51,6 +51,23 @@ const browser = (devices, withGetDevices = true) => {
 { const d = fakeDevice({ connects: false, canWatch: false }); browser([d]); const p = new Printer(); await p.restore('abc');
   const e = await p.reconnect({ timeout: 40 }).catch((x) => x);
   check('gives up and cancels when the connection hangs', /did not answer/.test(e.message) && d.calls.join() === 'connect,disconnect'); }
+
+// Browsers that reject with a bare string (seen as "undefined: undefined" in Bluefy) still give a readable reason.
+{ const d = fakeDevice({ canWatch: false }); d.gatt.connect = () => Promise.reject('Timed out connecting'); browser([d]); const p = new Printer(); await p.restore('abc');
+  const e = await p.reconnect({ timeout: 100 }).catch((x) => x);
+  check('a string rejection names the step and the reason', e.message === 'connecting failed: Timed out connecting'); }
+check('errorText reads strings, Errors, DOM-style errors and plain objects',
+  errorText('nope') === 'nope' && errorText(new Error('bad')) === 'bad' && errorText({ name: 'NotFoundError', message: 'gone' }) === 'NotFoundError: gone' && errorText({ code: 3 }) === '{"code":3}' && errorText(undefined) === 'unknown error');
+
+// The picker: a filter the browser can't handle falls back to the full list; a cancel does not.
+{ const d = fakeDevice({ canWatch: false }); const asked = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth: { requestDevice: async (o) => { asked.push(o.acceptAllDevices ? 'all' : 'filtered'); if (!o.acceptAllDevices) throw 'Invalid filter'; return d; } } } });
+  const p = new Printer(); await p.connect();
+  check('a failing filter falls back to the full device list', asked.join() === 'filtered,all' && p.connected); }
+{ const asked = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth: { requestDevice: async (o) => { asked.push(o.acceptAllDevices ? 'all' : 'filtered'); throw 'User cancelled'; } } } });
+  const e = await new Printer().connect().catch((x) => x);
+  check('cancelling the list does not reopen it', asked.join() === 'filtered' && e === 'User cancelled'); }
 
 { const d = fakeDevice(); browser([d]); const p = new Printer(); let n = 0; p.onStatus = (s) => { if (s === 'disconnected') n++; };
   await p.restore('abc'); await p.forget(); await p.restore('abc');

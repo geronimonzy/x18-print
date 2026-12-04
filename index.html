@@ -382,9 +382,9 @@
 </footer>
 
 <script type="module">
-import { WIDTH, packRows, Printer } from './printer.js';
+import { WIDTH, packRows, Printer, errorText } from './printer.js';
 
-const VERSION = '2026-12-04 k';
+const VERSION = '2026-12-04 l';
 const MAX_ROWS = 6000;                 // 750 mm; keeps runaway banners in check
 const DOTS_PER_MM = 8;
 // The head prints 384 dots (48 mm), but on the X18 this was tuned on the paper sits 0.5 mm
@@ -645,7 +645,7 @@ function render() {
     current = state.tab === 'text' ? renderText(state) : renderImage(state);
   } catch (e) {
     current = null;
-    say(`Couldn't draw the preview: ${e.message}`, true);
+    say(`Couldn't draw the preview: ${errorText(e)}`, true);
   }
   if (current) {
     preview.width = AREA; preview.height = current.height;
@@ -682,7 +682,7 @@ $('file').addEventListener('change', async (e) => {
     say('');
   } catch (err) {
     say("Couldn't open that picture. Try a JPEG or PNG.", true);
-    log(`image failed: ${err.message}`);
+    log(`image failed: ${errorText(err)}`);
   }
   update();
 });
@@ -690,7 +690,7 @@ $('file').addEventListener('change', async (e) => {
 // ---------- printer ----------
 const hasBluetooth = !!navigator.bluetooth;
 const logEl = $('log');
-const logLines = [`page version ${VERSION}`, hasBluetooth ? 'Web Bluetooth available' : 'no Web Bluetooth in this browser'];
+const logLines = [`page version ${VERSION}`, hasBluetooth ? 'Web Bluetooth available' : 'no Web Bluetooth in this browser', `browser: ${navigator.userAgent}`];
 function log(line) {
   logLines.push(`${new Date().toLocaleTimeString([], { hour12: false })}  ${line}`);
   if (logLines.length > 200) logLines.shift();
@@ -744,19 +744,20 @@ async function connect(showAll = false) {
     // A printer restored after a reload goes straight to the list on a tap: the quiet attempt already ran.
     if (printer.device && !printer.unseen && !showAll && !askAgain) {
       try { await printer.reconnect(); remember(); return true; }
-      catch (e) { log(`reconnect failed: ${e.message}`); }
+      catch (e) { log(`reconnect failed: ${errorText(e)}`); }
     }
     await printer.connect(showAll);
     askAgain = false;
     remember();
     return true;
   } catch (e) {
-    log(`connect failed: ${e.name}: ${e.message}`);
+    const text = errorText(e);
+    log(`connect failed: ${text}`);
     askAgain = true;
-    if (/adapter/i.test(e.message)) say("This device's Bluetooth is off or missing. Turn Bluetooth on, then tap Connect.", true);
-    else if (e.name === 'NotFoundError') say('No printer picked. If it wasn\'t in the list, open Printer and show all nearby devices.');
-    else if (e.name === 'SecurityError') say('Tap Connect once more to pick the printer.');
-    else say(`Couldn't connect: ${e.message}. Check the printer is on and no other app is using it.`, true);
+    if (/adapter/i.test(text)) say("This device's Bluetooth is off or missing. Turn Bluetooth on, then tap Connect.", true);
+    else if (e?.name === 'NotFoundError' || /cancel/i.test(text)) say('No printer picked. If it wasn\'t in the list, open Printer and show all nearby devices.');
+    else if (e?.name === 'SecurityError') say('Tap Connect once more to pick the printer.');
+    else say(`Couldn't connect: ${text}. Check the printer is on and no other app is using it.`, true);
     return false;
   } finally {
     connecting = false;
@@ -783,7 +784,7 @@ async function quietConnect(why) {
     await printer.reconnect({ timeout: 15000 });
     remember();
   } catch (e) {
-    log(`couldn't reconnect: ${e.message}`);
+    log(`couldn't reconnect: ${errorText(e)}`);
   } finally {
     connecting = false;
     if (!printer.connected) setConn('off', 'Not connected'); else refreshPrint();
@@ -838,8 +839,8 @@ $('print').addEventListener('click', async () => {
     log(`${done ? 'sent' : 'stopped'} after ${((performance.now() - t0) / 1000).toFixed(1)} s, chunk ${printer.chunk}`);
     say(done ? 'Printed' : 'Stopped');
   } catch (e) {
-    log(`print failed: ${e.name}: ${e.message}`);
-    say(`Printing stopped: ${e.message}.`, true);
+    log(`print failed: ${errorText(e)}`);
+    say(`Printing stopped: ${errorText(e)}.`, true);
   } finally {
     printing = false;
     bar.hidden = true;
@@ -857,8 +858,8 @@ async function movePaper(dots) {
     await printer.movePaper(dots);
     log(`paper ${dots < 0 ? 'back' : 'out'} ${Math.abs(dots)} dots`);
   } catch (e) {
-    log(`move failed: ${e.name}: ${e.message}`);
-    say(`Couldn't move the paper: ${e.message}.`, true);
+    log(`move failed: ${errorText(e)}`);
+    say(`Couldn't move the paper: ${errorText(e)}.`, true);
   }
 }
 $('back').addEventListener('click', () => movePaper(-STEP));

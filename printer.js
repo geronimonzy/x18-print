@@ -3,9 +3,23 @@
 // Written to characteristic AE01 of service AE30; replies on AE02 (notify).
 
 export const WIDTH = 384;               // dots per line (48 bytes)
-const SERVICE = 0xae30;
-const TX_CHAR = 0xae01;
-const RX_CHAR = 0xae02;
+// Full UUID strings rather than 16-bit numbers: every Web Bluetooth layer accepts these,
+// including the script-based ones in iOS browsers such as Bluefy.
+const uuid = (short) => `0000${short}-0000-1000-8000-00805f9b34fb`;
+const SERVICE = uuid('ae30');
+const ADVERTISED = uuid('af30');   // what the printer announces; the real service is AE30
+const TX_CHAR = uuid('ae01');
+const RX_CHAR = uuid('ae02');
+
+// Some browsers reject with a plain string or object instead of an Error. Always get readable text.
+export function errorText(e) {
+  if (e == null) return 'unknown error';
+  if (typeof e === 'string') return e;
+  const text = e.message || e.name;
+  if (text) return e.name && e.message && e.name !== 'Error' ? `${e.name}: ${e.message}` : text;
+  try { return JSON.stringify(e); } catch { return String(e); }
+}
+const cancelled = (e) => e?.name === 'NotFoundError' || /cancel/i.test(errorText(e));
 
 export function crc8(data) {
   let c = 0;
@@ -137,10 +151,20 @@ export class Printer {
 
   // Opens the browser's device picker. Must be called from a tap or click.
   async connect(showAll = false) {
-    const opts = showAll
-      ? { acceptAllDevices: true, optionalServices: [SERVICE] }
-      : { filters: [{ namePrefix: 'X18' }, { services: [0xaf30] }, { services: [SERVICE] }], optionalServices: [SERVICE] };
-    const device = await navigator.bluetooth.requestDevice(opts);
+    const all = { acceptAllDevices: true, optionalServices: [SERVICE] };
+    const filtered = { filters: [{ namePrefix: 'X18' }, { services: [ADVERTISED] }, { services: [SERVICE] }], optionalServices: [SERVICE] };
+    let device;
+    try {
+      this.log(showAll ? 'asking for any nearby device' : 'asking for an X18');
+      device = await navigator.bluetooth.requestDevice(showAll ? all : filtered);
+    } catch (e) {
+      // A browser that can't handle the filter gets the full list instead. A cancel or a
+      // missing tap (SecurityError) is passed on as it is.
+      if (showAll || cancelled(e) || e?.name === 'SecurityError') throw e;
+      this.log(`the filtered list failed (${errorText(e)}), showing every device`);
+      device = await navigator.bluetooth.requestDevice(all);
+    }
+    this.log(`chosen: ${device.name || '(no name)'}`);
     this._adopt(device);
     this.unseen = false;
     await this.reconnect();
@@ -158,27 +182,37 @@ export class Printer {
         await heard(device, watchFor);
       } catch (e) {
         if (e.notNearby) throw e;
-        this.log(`can't listen for the printer (${e.message}), connecting anyway`);
+        this.log(`can't listen for the printer (${errorText(e)}), connecting anyway`);
       }
     }
     await withTimeout(this._open(device), timeout, () => device.gatt.disconnect());
     this.unseen = false;
   }
 
+  // Each step is named, so a failure in the log says where it happened.
   async _open(device) {
-    const server = await device.gatt.connect();
-    const svc = await server.getPrimaryService(SERVICE);
-    this.tx = await svc.getCharacteristic(TX_CHAR);
-    const rx = await svc.getCharacteristic(RX_CHAR);
-    await rx.startNotifications();
-    rx.oncharacteristicvaluechanged = (e) => {
-      const v = e.target.value;
-      this._onNotify(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    const step = async (name, promise) => {
+      try { return await promise; }
+      catch (e) { throw new Error(`${name} failed: ${errorText(e)}`); }
     };
+    const server = await step('connecting', device.gatt.connect());
+    const svc = await step('finding the print service', server.getPrimaryService(SERVICE));
+    this.tx = await step('finding the write channel', svc.getCharacteristic(TX_CHAR));
+    const rx = await step('finding the reply channel', svc.getCharacteristic(RX_CHAR));
+    // addEventListener, not the on… property: script-based Bluetooth layers only have the former.
+    if (this._rx) this._rx.removeEventListener('characteristicvaluechanged', this._onRx);
+    this._onRx = (e) => {
+      const v = (e.target || rx).value;
+      if (v) this._onNotify(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    };
+    this._rx = rx;
+    rx.addEventListener('characteristicvaluechanged', this._onRx);
+    try { await rx.startNotifications(); }
+    catch (e) { this.log(`no replies from the printer (${errorText(e)}); printing can still work`); }
     this.paused = false;
     this.log(`connected, ${this.tx.writeValueWithoutResponse ? 'write without response' : 'writeValue only'}`);
     this.onStatus('connected');
-    await this._write(cmd(0xa3, [0x00]));
+    await step('the first write', this._write(cmd(0xa3, [0x00])));
   }
 
   disconnect() { if (this.connected) this.device.gatt.disconnect(); }
@@ -236,7 +270,7 @@ export class Printer {
         await this._write(part);
       } catch (e) {
         if (!this.connected) throw new Error('the printer disconnected');
-        if (this.chunk > 20) { this.chunk = this.chunk > 100 ? 100 : 20; this.log(`write failed (${e.message}), chunk → ${this.chunk}`); continue; }
+        if (this.chunk > 20) { this.chunk = this.chunk > 100 ? 100 : 20; this.log(`write failed (${errorText(e)}), chunk → ${this.chunk}`); continue; }
         throw e;
       }
       i += part.length;
