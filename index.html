@@ -114,6 +114,7 @@
   .row > * { flex: 1; min-width: 0; }
   .row > .seg.solo, .row > .seg.snug { flex: none; }
   .seg.snug span { padding: 0 14px; }
+  .seg.tight span { padding: 0 6px; }
 
   .slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
   .slider > span, .label { font-weight: 500; }
@@ -133,6 +134,24 @@
   }
   .pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .pick:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* A setting with more choices than fit a row: its name, the current choice, and a sheet behind it. */
+  .btn.choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; }
+  .choice b { display: flex; align-items: center; gap: 4px; font-weight: 400; color: var(--soft); }
+  .choice svg { width: 16px; height: 16px; }
+
+  /* The choices themselves: the same recessed track as segments, each showing a sample. */
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: var(--groove); }
+  .tile { position: relative; display: block; min-width: 0; }
+  .tile input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+  .tile span {
+    display: grid; justify-items: center; gap: 4px; padding: 4px 4px 8px; border-radius: 8px;
+    font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; color: var(--soft);
+    transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
+  }
+  .tile canvas { display: block; width: 100%; border-radius: 4px; background: var(--paper); image-rendering: pixelated; }
+  .tile input:checked + span { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+  .tile input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 
   .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; cursor: pointer; }
   .switch > span { font-weight: 500; }
@@ -154,7 +173,7 @@
     .btn:hover:not(:disabled), .pick:hover { background: var(--lift); }
     .btn.primary:hover:not(:disabled) { background: var(--well); }
     .btn.primary.stop:hover:not(:disabled) { background: var(--lift); }
-    .tabs span:hover, .seg span:hover { color: var(--ink); }
+    .tabs span:hover, .seg span:hover, .tile span:hover { color: var(--ink); }
   }
 
   /* ---------- the printer and its paper ---------- */
@@ -250,6 +269,14 @@
     body:has(textarea:focus) .app { padding-top: calc(8px + env(safe-area-inset-top)); }
   }
 
+  /* The narrowest phones: the same rows, with less air in them. */
+  @media (max-width: 359px) {
+    .top, .row { gap: 8px; }
+    .tabs { gap: 12px; }
+    .actions .btn, .seg.solo span { padding: 0 8px; }
+    .seg.tight span { padding: 0 2px; }
+  }
+
   /* ---------- wide screens: controls on the left, the printer on the right ---------- */
   @media (min-width: 900px) {
     body { padding: 0 16px calc(104px + env(safe-area-inset-bottom)); }
@@ -306,15 +333,20 @@
     <div class="panels">
       <div class="stack" id="panel-text">
         <textarea name="text" aria-label="Text to print" placeholder="Shopping list, note, label…" autocapitalize="sentences"></textarea>
+        <!-- The QR switch stays put; what sits beside it depends on whether it is on. -->
         <div class="row">
-          <div class="seg" role="radiogroup" aria-label="Font">
+          <div class="seg tight" data-when="plain" role="radiogroup" aria-label="Font">
             <label><input type="radio" name="font" value="sans"><span style="font-family: system-ui, sans-serif">Sans</span></label>
             <label><input type="radio" name="font" value="serif"><span style="font-family: Georgia, 'Times New Roman', serif">Serif</span></label>
             <label><input type="radio" name="font" value="mono"><span style="font-family: Menlo, Consolas, 'Courier New', monospace">Mono</span></label>
           </div>
-          <div class="seg solo"><label><input type="checkbox" name="bold"><span style="font-weight: 600">Bold</span></label></div>
+          <div class="seg solo" data-when="plain"><label><input type="checkbox" name="bold"><span style="font-weight: 600">Bold</span></label></div>
+          <label class="slider" data-when="qr"><span>Code size</span><output data-for="qrSize"></output>
+            <input type="range" name="qrSize" min="30" max="100" step="10"></label>
+          <div class="seg solo" data-when="qr" title="Print the text under the code as well"><label><input type="checkbox" name="qrText"><span>Caption</span></label></div>
+          <div class="seg solo" title="Print the text as a QR code"><label><input type="checkbox" name="qr" aria-label="Print as a QR code"><span>QR</span></label></div>
         </div>
-        <div class="row">
+        <div class="row" data-when="plain">
           <div class="seg snug" role="radiogroup" aria-label="Alignment">
             <label><input type="radio" name="align" value="left" aria-label="Left"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M2.5 7.25h8M2.5 10.75h11M2.5 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
             <label><input type="radio" name="align" value="center" aria-label="Centre"><span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.75h13M5 7.25h8M3.5 10.75h11M6 14.25h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span></label>
@@ -330,11 +362,7 @@
           <label class="pick"><span id="pickLabel">Choose or take a photo</span><input type="file" id="file" accept="image/*"></label>
           <div class="seg solo" title="Turn the picture sideways, for long banners"><label><input type="checkbox" name="rotate"><span>Sideways</span></label></div>
         </div>
-        <div class="seg" role="radiogroup" aria-label="Shading">
-          <label title="Floyd–Steinberg dithering"><input type="radio" name="dither" value="fs"><span>Smooth</span></label>
-          <label title="Atkinson dithering"><input type="radio" name="dither" value="atkinson"><span>Crisp</span></label>
-          <label title="Plain threshold, no dithering"><input type="radio" name="dither" value="threshold"><span>Solid</span></label>
-        </div>
+        <button class="btn choice" id="openShades" type="button" aria-haspopup="dialog"><span>Shading</span><b><span id="shadeName"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></b></button>
         <div class="row">
           <label class="slider"><span>Brightness</span><output data-for="brightness"></output>
             <input type="range" name="brightness" min="-100" max="100" step="5"></label>
@@ -343,6 +371,23 @@
         </div>
       </div>
     </div>
+
+    <!-- How a photo's greys become dots. Each choice shows a piece of the picture drawn that way. -->
+    <dialog class="sheet" id="shades" aria-labelledby="shadesTitle">
+      <div class="sheet-body">
+        <div class="sheet-head">
+          <h2 id="shadesTitle">Shading</h2>
+          <button class="btn" id="shadesClose" type="button">Done</button>
+        </div>
+        <div class="group">
+          <label class="switch"><span>Sharpen<small>Brings out edges and fine detail</small></span><input type="checkbox" name="sharpen"></label>
+          <div class="pair">
+            <div class="tiles" id="tiles" role="radiogroup" aria-label="How greys are drawn"></div>
+            <p class="hint" id="tilesHint"></p>
+          </div>
+        </div>
+      </div>
+    </dialog>
 
     <!-- Everything that belongs to the printer rather than to the picture. Saved per printer. -->
     <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
@@ -358,6 +403,11 @@
         <div class="group">
           <label class="slider"><span>Darkness</span><output data-for="energy"></output>
             <input type="range" name="energy" min="6000" max="18000" step="500"></label>
+          <div class="pair">
+            <label class="slider"><span>Lighten photos</span><output data-for="lighten"></output>
+              <input type="range" name="lighten" min="0" max="50" step="5"></label>
+            <p class="hint">Printed dots spread, so photos print darker than they look here. This lightens the greys to make up for it. Text and QR codes are not changed.</p>
+          </div>
         </div>
 
         <div class="group">
@@ -414,8 +464,9 @@
 
 <script type="module">
 import { WIDTH, packRows, Printer, errorText } from './printer.js';
+import { QrCode } from './qr.js';
 
-const VERSION = '2026-12-04 p';
+const VERSION = '2026-12-05 a';
 const MAX_ROWS = 6000;                 // 750 mm; keeps runaway banners in check
 const DOTS_PER_MM = 8;
 // The head prints 384 dots (48 mm) on 56 mm paper, but the paper does not sit centred under it,
@@ -437,10 +488,12 @@ const $ = (id) => document.getElementById(id);
 // Printer settings belong to one printer and are saved under its name.
 const PICTURE = {
   tab: 'text', text: '', size: 36, bold: false, align: 'left', font: 'sans',
-  brightness: 0, contrast: 0, dither: 'fs', rotate: false,
+  qr: false, qrText: false, qrSize: 100,
+  brightness: 0, contrast: 0, dither: 'fs', sharpen: false, rotate: false,
 };
 const PRINTER = {
   energy: 12000, slow: false,
+  lighten: 0,  // how much to lighten a photo's greys, to make up for printed dots spreading
   // Even 4.5 mm border. Measured on a real X18 with before 28 / after 100:
   // 4.5 mm blank above the print, 5.5 mm below. So after is 8 dots (1 mm) less.
   before: 28, after: 92,
@@ -479,12 +532,49 @@ const SHOW = {
   brightness: signed, contrast: signed, energy: String,
   before: (v) => `${v / DOTS_PER_MM} mm`, after: (v) => `${v / DOTS_PER_MM} mm`,
   centre: (v) => (v ? `${Math.abs(v) / DOTS_PER_MM} mm ${v > 0 ? 'right' : 'left'}` : 'none'),
+  qrSize: (v) => (v === 100 ? 'Largest' : `${v}%`),
+  lighten: (v) => (v ? `${v}%` : 'Off'),
 };
+
+// The ways a photo's greys can be turned into dots, in the order the Shading sheet shows them.
+const SHADES = [
+  ['fs', 'Smooth', 'Floyd–Steinberg dithering'],
+  ['atkinson', 'Crisp', 'Atkinson dithering'],
+  ['stucki', 'Fine', 'Stucki dithering'],
+  ['dots', 'Newsprint', 'Halftone dots, like a newspaper photo'],
+  ['bayer', 'Weave', 'Ordered dithering with an 8 × 8 Bayer pattern'],
+  ['threshold', 'Solid', 'Plain black and white, no dithering'],
+];
+const tiles = SHADES.map(([value, name, title]) => {
+  const label = document.createElement('label');
+  label.className = 'tile'; label.title = title;
+  label.innerHTML = `<input type="radio" name="dither" value="${value}"><span><canvas width="4" height="3"></canvas>${name}</span>`;
+  $('tiles').append(label);
+  return { value, canvas: label.querySelector('canvas') };
+});
 function placePrint() {
   const area = WIDTH - 2 * Math.abs(state.centre);
   SHIFT = state.centre > 0 ? 2 * state.centre : 0;
   if (area !== AREA) { AREA = area; if (image) image.gray = {}; }   // pictures are redrawn at the new width
 }
+
+// The two sheets: the printer's own settings, and the choice of shading.
+const sheet = $('sheet'), shades = $('shades');
+function wireSheet(dialog, opener, closer, onOpen) {
+  const close = () => { if (dialog.close) dialog.close(); else dialog.removeAttribute('open'); };
+  opener.addEventListener('click', () => {
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+    onOpen?.();
+  });
+  closer.addEventListener('click', close);
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });   // a tap on the dimmed page
+  return close;
+}
+wireSheet(sheet, $('openSheet'), $('sheetClose'));
+const closeShades = wireSheet(shades, $('openShades'), $('shadesClose'), () => drawTiles());
+// A tap on a sample picks it and closes the sheet. Arrow keys move the choice without closing:
+// the clicks they cause carry no tap count.
+shades.addEventListener('click', (e) => { if (e.target.name === 'dither' && e.detail) setTimeout(closeShades, 150); });
 
 const form = $('form');
 function fillControls() {
@@ -553,23 +643,80 @@ function luma(px, n) {
   return g;
 }
 
-function renderText(s) {
-  const text = s.text.replace(/\s+$/, '');
-  if (!text) return null;
+// Draws wrapped text across the print width. `most` caps the number of lines, ending in an ellipsis.
+function drawText(text, { size, bold, font, align }, most = Infinity) {
   const pad = 4, top = 4;
-  const font = `${s.bold ? 700 : 400} ${s.size}px ${FONTS[s.font]}`;
-  wctx.font = font;
-  const lineH = Math.round(s.size * 1.25);
-  const lines = wrap(wctx, text, AREA - pad * 2).slice(0, Math.floor(MAX_ROWS / lineH));
+  const css = `${bold ? 700 : 400} ${size}px ${FONTS[font]}`;
+  wctx.font = css;
+  const lineH = Math.round(size * 1.25);
+  const all = wrap(wctx, text, AREA - pad * 2);
+  const lines = all.slice(0, Math.min(most, Math.floor(MAX_ROWS / lineH)));
+  if (most < all.length) lines[most - 1] = `${lines[most - 1].slice(0, -1)}…`;
   const height = lines.length * lineH + top * 2;
   work.width = AREA; work.height = height;       // also clears the canvas and its settings
   wctx.fillStyle = '#fff'; wctx.fillRect(0, 0, AREA, height);
-  wctx.fillStyle = '#000'; wctx.font = font; wctx.textBaseline = 'middle'; wctx.textAlign = s.align;
-  const x = s.align === 'left' ? pad : s.align === 'center' ? AREA / 2 : AREA - pad;
+  wctx.fillStyle = '#000'; wctx.font = css; wctx.textBaseline = 'middle'; wctx.textAlign = align;
+  const x = align === 'left' ? pad : align === 'center' ? AREA / 2 : AREA - pad;
   lines.forEach((l, i) => wctx.fillText(l.trimEnd(), x, top + i * lineH + lineH / 2));
   const g = luma(wctx.getImageData(0, 0, AREA, height).data, AREA * height);
   const bits = new Uint8Array(g.length);
   for (let i = 0; i < g.length; i++) bits[i] = g[i] < 140 ? 1 : 0;   // plain threshold keeps letters crisp
+  return { bits, height };
+}
+
+function renderText(s) {
+  const text = s.text.replace(/\s+$/, '');
+  return text ? drawText(text, s) : null;
+}
+
+// ---------- text → QR code ----------
+// The code is drawn in whole dots per square, as large as the chosen share of the print width
+// allows, with the blank margin of four squares that scanners expect on every side.
+const QR_MARGIN = 4;
+const QR_SMALLEST = 3;   // dots per square; anything finer is too small for this printer to print cleanly
+let qrProblem = '';      // why there is no code to show, when there isn't one
+
+// The text under the code: as large as still fits on one line, since a link broken in two is
+// hard to read back. Only text too long for the smallest size is wrapped.
+function drawCaption(text) {
+  const style = { size: 16, bold: false, font: 'sans', align: 'center' };
+  const paragraphs = text.split('\n').length;
+  for (const size of [24, 20]) {
+    wctx.font = `400 ${size}px ${FONTS.sans}`;
+    if (wrap(wctx, text, AREA - 8).length === paragraphs) { style.size = size; break; }
+  }
+  return drawText(text, style, 4);
+}
+
+function renderQr(s) {
+  const text = s.text.trim();
+  qrProblem = '';
+  if (!text) return null;
+  let code;
+  try {
+    code = QrCode.encodeText(text, QrCode.Ecc.MEDIUM);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    code = null;
+  }
+  const across = code ? code.size + 2 * QR_MARGIN : Infinity;
+  if (across * QR_SMALLEST > AREA) {
+    qrProblem = 'That is too much text for a QR code this printer can print clearly';
+    return null;
+  }
+  const dots = Math.max(QR_SMALLEST, Math.floor(AREA * s.qrSize / 100 / across));
+  const side = across * dots, left = (AREA - side) >> 1;
+  const caption = s.qrText ? drawCaption(text) : null;
+  const height = side + (caption ? caption.height : 0);
+  const bits = new Uint8Array(AREA * height);
+  for (let my = 0; my < code.size; my++) {
+    for (let mx = 0; mx < code.size; mx++) {
+      if (!code.getModule(mx, my)) continue;
+      const x = left + (mx + QR_MARGIN) * dots, y0 = (my + QR_MARGIN) * dots;
+      for (let y = y0; y < y0 + dots; y++) bits.fill(1, y * AREA + x, y * AREA + x + dots);
+    }
+  }
+  if (caption) bits.set(caption.bits, side * AREA);
   return { bits, height };
 }
 
@@ -621,47 +768,116 @@ function grayOf(im, rotate) {
   return (im.gray[rotate] = { g, height });
 }
 
-function renderImage(s) {
-  if (!image) return null;
-  const { g, height } = grayOf(image, s.rotate);
-  const w = AREA, n = g.length;
+// Brightness, contrast, the printer's lightening and sharpening: grey levels in, grey levels out.
+const SHARPEN = 0.5;
+function tones(g, w, h, s) {
   const gain = s.contrast >= 0 ? 1 + s.contrast / 50 : 1 + s.contrast / 100;
   const lift = s.brightness * 1.28;
-  const f = new Float32Array(n);
-  for (let i = 0; i < n; i++) f[i] = Math.max(0, Math.min(255, (g[i] - 128) * gain + 128 + lift));
-  const bits = new Uint8Array(n);
-  if (s.dither === 'threshold') {
-    for (let i = 0; i < n; i++) bits[i] = f[i] < 128 ? 1 : 0;
-    return { bits, height };
+  const gamma = 1 + s.lighten / 50;      // lifts the middle greys and leaves black and white alone
+  const curve = new Float32Array(256);
+  for (let v = 0; v < 256; v++) {
+    const t = Math.max(0, Math.min(255, (v - 128) * gain + 128 + lift));
+    curve[v] = s.lighten ? 255 * Math.pow(t / 255, 1 / gamma) : t;
   }
-  const atkinson = s.dither === 'atkinson';
-  for (let y = 0, i = 0; y < height; y++) {
+  const n = w * h;
+  const f = new Float32Array(n);
+  for (let i = 0; i < n; i++) f[i] = curve[g[i]];
+  if (!s.sharpen) return f;
+  // Each dot is pushed away from the average of its four neighbours.
+  const out = new Float32Array(n);
+  for (let y = 0, i = 0; y < h; y++) {
     for (let x = 0; x < w; x++, i++) {
-      const black = f[i] < 128;
-      bits[i] = black ? 1 : 0;
-      const err = f[i] - (black ? 0 : 255);
-      const below = y + 1 < height;
-      if (atkinson) {
-        const e = err / 8;
-        if (x + 1 < w) f[i + 1] += e;
-        if (x + 2 < w) f[i + 2] += e;
-        if (below) {
-          if (x > 0) f[i + w - 1] += e;
-          f[i + w] += e;
-          if (x + 1 < w) f[i + w + 1] += e;
-        }
-        if (y + 2 < height) f[i + 2 * w] += e;
-      } else {
-        if (x + 1 < w) f[i + 1] += err * 7 / 16;
-        if (below) {
-          if (x > 0) f[i + w - 1] += err * 3 / 16;
-          f[i + w] += err * 5 / 16;
-          if (x + 1 < w) f[i + w + 1] += err / 16;
+      const around = f[x > 0 ? i - 1 : i] + f[x + 1 < w ? i + 1 : i] + f[y > 0 ? i - w : i] + f[y + 1 < h ? i + w : i];
+      out[i] = Math.max(0, Math.min(255, f[i] + SHARPEN * (4 * f[i] - around)));
+    }
+  }
+  return out;
+}
+
+// Error diffusion: a dot becomes black or white, and what that got wrong is shared out among
+// dots not drawn yet. Each list is the divisor, then dx, dy and share for every neighbour.
+const DIFFUSE = {
+  fs: [16, 1, 0, 7, -1, 1, 3, 0, 1, 5, 1, 1, 1],
+  atkinson: [8, 1, 0, 1, 2, 0, 1, -1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 2, 1],
+  stucki: [42, 1, 0, 8, 2, 0, 4, -2, 1, 2, -1, 1, 4, 0, 1, 8, 1, 1, 4, 2, 1, 2, -2, 2, 1, -1, 2, 2, 0, 2, 4, 1, 2, 2, 2, 2, 1],
+};
+
+// Screens: a repeating tile of thresholds, so each dot is decided on its own. `rank` gives every
+// place in the tile its turn to go black as the grey gets darker, lowest first.
+function screen(size, rank) {
+  const order = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) order.push([rank(x, y), y * size + x]);
+  order.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const t = new Float32Array(size * size);
+  order.forEach(([, at], turn) => { t[at] = 255 - (turn + 0.5) * 255 / (size * size); });
+  return { size, t };
+}
+const SCREENS = {
+  // Bayer's pattern spreads the turns as evenly as possible: a fine, regular weave.
+  bayer: screen(8, (x, y) => {
+    let v = 0;
+    for (let b = 0; b < 3; b++) v |= ((((x ^ y) >> b) & 1) << (5 - 2 * b)) | (((y >> b) & 1) << (4 - 2 * b));
+    return v;
+  }),
+  // Halftone: the turns grow outwards from centres on a 45° grid, so greys become round dots of
+  // different sizes.
+  dots: screen(6, (x, y) => -(Math.cos(Math.PI * (x + y) / 3) + Math.cos(Math.PI * (x - y) / 3))),
+};
+
+// Grey levels to dots. Changes `f`.
+function shade(f, w, h, method) {
+  const n = w * h;
+  const bits = new Uint8Array(n);
+  const tile = SCREENS[method], kernel = DIFFUSE[method];
+  if (tile) {
+    const { size, t } = tile;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) bits[i] = f[i] < t[(y % size) * size + x % size] ? 1 : 0;
+  } else if (kernel) {
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        const black = f[i] < 128;
+        bits[i] = black ? 1 : 0;
+        const err = f[i] - (black ? 0 : 255);
+        for (let k = 1; k < kernel.length; k += 3) {
+          const nx = x + kernel[k], ny = y + kernel[k + 1];
+          if (nx >= 0 && nx < w && ny < h) f[ny * w + nx] += err * kernel[k + 2] / kernel[0];
         }
       }
     }
+  } else {
+    for (let i = 0; i < n; i++) bits[i] = f[i] < 128 ? 1 : 0;
   }
-  return { bits, height };
+  return bits;
+}
+
+function renderImage(s) {
+  if (!image) return null;
+  const { g, height } = grayOf(image, s.rotate);
+  return { bits: shade(tones(g, AREA, height, s), AREA, height, s.dither), height };
+}
+
+// The Shading sheet's samples: the middle of the picture, one printer dot to one screen point,
+// drawn each way. Dot patterns can't be judged from a shrunken preview. With no picture yet,
+// a ramp from black to white shows how each one handles every grey.
+function drawTiles() {
+  const w = Math.max(24, Math.min(AREA, Math.floor(tiles[0].canvas.parentElement.getBoundingClientRect().width) - 8));
+  const h = Math.round(w * 3 / 4);
+  let rows = h;
+  const g = new Uint8Array(w * h).fill(255);
+  if (image) {
+    const full = grayOf(image, state.rotate);
+    rows = Math.min(h, full.height);
+    const x0 = (AREA - w) >> 1, y0 = (full.height - rows) >> 1;
+    for (let y = 0; y < rows; y++) g.set(full.g.subarray((y0 + y) * AREA + x0, (y0 + y) * AREA + x0 + w), y * w);
+  } else {
+    for (let i = 0; i < g.length; i++) g[i] = 255 * (i % w) / (w - 1);
+  }
+  for (const { value, canvas } of tiles) {
+    canvas.width = w; canvas.height = h;
+    canvas.style.width = `${w}px`;
+    paint(canvas.getContext('2d'), shade(tones(g, w, rows, state), w, rows, value), w, rows, (h - rows) >> 1);
+  }
+  $('tilesHint').textContent = image ? 'Each sample is the middle of your picture, enlarged to show the dots' : 'Choose a photo to see it here. Until then, each sample shows black fading to white';
 }
 
 // Pads the drawn picture out to the head's full width, starting SHIFT dots into each line.
@@ -678,11 +894,18 @@ const INK = 0xff261e1c;   // little-endian RGBA for a near-black #1C1E26
 let current = null;       // { bits, height } exactly as it will print
 let queued = false;
 
+function paint(ctx, bits, w, h, top = 0) {
+  const im = ctx.createImageData(w, h);
+  const out = new Uint32Array(im.data.buffer);
+  for (let i = 0; i < out.length; i++) if (bits[i]) out[i] = INK;
+  ctx.putImageData(im, 0, top);
+}
+
 function render() {
   queued = false;
   placePrint();
   try {
-    current = state.tab === 'text' ? renderText(state) : renderImage(state);
+    current = state.tab === 'image' ? renderImage(state) : state.qr ? renderQr(state) : renderText(state);
   } catch (e) {
     current = null;
     say(`Couldn't draw the preview: ${errorText(e)}`, true);
@@ -690,17 +913,16 @@ function render() {
   if (current) {
     preview.width = AREA; preview.height = current.height;
     preview.style.width = `${(AREA / 448 * 100).toFixed(3)}%`;       // the paper is 448 dots wide
-    const im = pctx.createImageData(AREA, current.height);
-    const out = new Uint32Array(im.data.buffer);
-    for (let i = 0; i < out.length; i++) if (current.bits[i]) out[i] = INK;
-    pctx.putImageData(im, 0, 0);
+    paint(pctx, current.bits, AREA, current.height);
     $('caption').textContent = `${AREA / DOTS_PER_MM} × ${Math.round(current.height / DOTS_PER_MM)} mm`;
     // The paper is 448 dots wide: the picture plus 36 blank dots on every side.
     $('paper').style.setProperty('--ratio', (448 / (current.height + 72)).toFixed(4));
   } else {
     preview.width = AREA; preview.height = 1;
     $('caption').textContent = '';
-    $('empty').textContent = state.tab === 'text' ? 'Type something and it appears here' : 'Choose a photo and it appears here';
+    $('empty').textContent = state.tab === 'image' ? 'Choose a photo and it appears here'
+      : !state.qr ? 'Type something and it appears here'
+      : qrProblem || 'Type a link and its QR code appears here';
   }
   $('paper').hidden = !current;
   $('empty').hidden = !!current;
@@ -712,6 +934,13 @@ function update() {
   $('sheetFor').textContent = k ? `Settings for ${k.name || 'this printer'}` : 'No printer yet. These settings go to the first one you connect';
   $('panel-text').hidden = state.tab !== 'text';
   $('panel-image').hidden = state.tab !== 'image';
+  for (const el of document.querySelectorAll('[data-when]')) el.hidden = (el.dataset.when === 'qr') !== state.qr;
+  const box = form.elements.text;
+  box.placeholder = state.qr ? 'Link or text to put in the code…' : 'Shopping list, note, label…';
+  box.setAttribute('autocapitalize', state.qr ? 'none' : 'sentences');   // a link must go in exactly as typed
+  box.spellcheck = !state.qr;
+  $('shadeName').textContent = (SHADES.find(([value]) => value === state.dither) ?? SHADES[0])[1];
+  if (shades.open) drawTiles();
   for (const o of document.querySelectorAll('output[data-for]')) o.textContent = SHOW[o.dataset.for](state[o.dataset.for]);
   printer.slow = state.slow;
   if (!queued) { queued = true; requestAnimationFrame(render); }
@@ -868,13 +1097,6 @@ $('forget').addEventListener('click', async () => {
   say('Printer forgotten. Tap Connect to pick one.');
 });
 
-// The printer's sheet
-const sheet = $('sheet');
-$('openSheet').addEventListener('click', () => {
-  if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', '');
-});
-$('sheetClose').addEventListener('click', () => { if (sheet.close) sheet.close(); else sheet.removeAttribute('open'); });
-sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });   // a tap on the dimmed page
 $('showAll').addEventListener('click', () => connect(true));
 
 $('print').addEventListener('click', async () => {

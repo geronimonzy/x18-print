@@ -1,19 +1,20 @@
 # X18 Print
 
-A single web page that prints text and photos on an **X18 pocket thermal printer** over Bluetooth. No app to install and nothing to sign up for: open the page, connect, print.
+A single web page that prints text, photos and QR codes on an **X18 pocket thermal printer** over Bluetooth. No app to install and nothing to sign up for: open the page, connect, print.
 
 It was written as a replacement for the printer's own phone app, and talks to the printer directly from the browser with [Web Bluetooth](https://developer.mozilla.org/docs/Web/API/Web_Bluetooth_API).
 
-![X18 Print on a phone: the image tab with the test card in the paper preview, and the text tab with a shopping list](docs/screenshot.png)
+![X18 Print on a phone: the image tab with the test card in the paper preview, the sheet for choosing how greys are drawn, and a link printed as a QR code](docs/screenshot.png)
 
 ## What it does
 
 - **Text:** type a note, list or label. Choose sans, serif or mono, bold, alignment and size (shown in millimetres). Long lines wrap to the paper.
-- **Photos:** pick or take a picture, adjust brightness and contrast, and choose how greys are drawn: smooth dots (Floyd–Steinberg), crisp dots (Atkinson) or solid black and white. Turn a picture sideways to print it as a long banner.
+- **Photos:** pick or take a picture, adjust brightness and contrast, and choose how greys are drawn. Tap **Shading** to see a piece of your own picture drawn six ways, dot for dot, and pick one. Turn a picture sideways to print it as a long banner.
+- **QR codes:** switch on **QR** in the Text tab and whatever is in the text box (a link, a Wi-Fi string, a note) prints as a QR code, as large as fits or smaller, with the text underneath if you want it.
 - **Exact preview:** the paper strip on screen shows the same dots the printer will burn.
 - **One screen on a phone:** the preview, the controls and Print all fit without scrolling, including while the keyboard is open.
 - **Even borders:** the page pulls the paper back before each print and feeds a matching amount after, so the blank border is the same on all four sides.
-- **A space for the printer:** the main page only edits the picture. Darkness, the border, paper nudging and connection options live behind the **Printer** button and are saved separately for each printer.
+- **A space for the printer:** the main page only edits the picture. Darkness, lightening for photos, the border, paper nudging and connection options live behind the **Printer** button and are saved separately for each printer.
 - **Stop:** ends a print cleanly, part-way through.
 - **Remembers things:** your picture settings and the printer you picked. It reconnects on its own when the browser allows it.
 
@@ -41,6 +42,25 @@ Built for and tested on one **X18** (JieLi chip, firmware 3.0.5, 384 dots across
 
 **What has actually been tested:** connecting, printing text and photos, paper pull-back and feed, and the border calibration, from Chrome on Windows with a real X18. Connecting and printing text and photos also work from Bluefy on an iPhone. The Stop button and the automatic reconnect have only been run against a simulated printer.
 
+QR codes and the three newer shading methods (Fine, Newsprint, Weave) have not been printed on a real X18 yet. The QR codes were checked by reading the exact dots the page would send with a separate QR reader, at every size down to the smallest.
+
+## Shading
+
+A thermal printer can only burn a dot or leave it, so greys have to be made of dots.
+
+| Choice | Method | Good for |
+|---|---|---|
+| Smooth | Floyd–Steinberg error diffusion | Most photos |
+| Crisp | Atkinson error diffusion | High contrast, drawings, a lighter look |
+| Fine | Stucki error diffusion | Photos with soft gradients such as skies and skin |
+| Newsprint | Halftone dots on a 45° grid | A newspaper look; the most forgiving if the printer prints dark |
+| Weave | Ordered dithering, 8 × 8 Bayer pattern | A regular, even texture; graphics and screenshots |
+| Solid | Plain threshold | Line art, logos, text in a picture |
+
+**Sharpen**, in the same sheet, brings out edges before the picture is turned into dots.
+
+Printed dots spread a little into their neighbours, so a photo usually prints darker than its preview. **Lighten photos**, under **Printer**, lifts the middle greys to make up for it. It starts switched off and is saved for each printer.
+
 ## Getting an even border
 
 The printer always leaves some blank paper around a print:
@@ -66,10 +86,11 @@ Tap **Printer** at the top of the page.
 
 ## How it works
 
-Everything is in two files:
+Everything is in three files:
 
-- [`index.html`](index.html): the page. Draws text or the photo on a canvas, turns it into 1-bit dots, shows the preview and drives the printer.
+- [`index.html`](index.html): the page. Draws the text, photo or QR code, turns it into 1-bit dots, shows the preview and drives the printer.
 - [`printer.js`](printer.js): the protocol. Builds print jobs and wraps the Web Bluetooth connection.
+- [`qr.js`](qr.js): the QR code encoder, a copy of Project Nayuki's library.
 
 The printer exposes GATT service `AE30`. Commands and image data are written to characteristic `AE01`; replies arrive as notifications on `AE02`. Each packet is:
 
@@ -99,7 +120,7 @@ npm test                      # protocol tests
 python3 -m http.server 8000   # then open http://localhost:8000
 ```
 
-`npm test` checks that `printer.js` builds byte-for-byte the same job as the Python reference, and runs the stop and reconnect logic against a simulated printer and browser.
+`npm test` checks that `printer.js` builds byte-for-byte the same job as the Python reference, runs the stop and reconnect logic against a simulated printer and browser, and checks the QR encoder against codes that a separate reader has decoded.
 
 ### Python reference tools
 
@@ -112,11 +133,14 @@ python3 -m http.server 8000   # then open http://localhost:8000
 | `probe.py ADDRESS` | Sends status queries and prints the replies |
 | `render.py out` | Draws the test card |
 | `fixtures.py` | Rebuilds the test fixtures from the test card |
+| `qrcheck.py` | Reads back every QR code in the test fixture with a separate reader (needs `zxing-cpp`) |
 
 ## Credits
 
 The protocol was pieced together with help from two open cat-printer projects: [rbaron/catprinter](https://github.com/rbaron/catprinter) and [NaitLee/Cat-Printer](https://github.com/NaitLee/Cat-Printer).
 
+QR codes are made by Project Nayuki's [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) (MIT), included as `qr.js` with its licence.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). `qr.js` is also MIT, copyright Project Nayuki; its licence text is at the top of that file.
